@@ -1,130 +1,145 @@
 # WinOptimizer
 
-Windows 11 için geliştirilmekte olan hafif, modern bir sistem optimizasyon aracı.
-Bu repo şu an **UI prototip** aşamasındadır — tüm arayüz `windows_optimizer_clean.html` dosyasında HTML/CSS/JS ile tasarlanmış olup gerçek sistem işlemleri henüz entegre edilmemiştir.
+A lightweight, modern system optimisation tool for Windows 11, built as a fully functional UI prototype in pure HTML/CSS/JS. Real system operations will be integrated in a future C# application.
 
 ---
 
-## Ekran Görüntüsü
+## Features (Planned)
 
-> Prototip tarayıcıda açılarak tüm sekmeler incelenebilir.
+### Windows Tweaks
+Toggle-based system settings organised by category, each labelled with a risk level.
 
----
-
-## Özellikler (Planlanan)
-
-### Windows
-Sistem ayarları, gizlilik ve telemetri, Windows Update kontrolü, görev çubuğu özelleştirme, oyun/performans tweaks.
-
-| Kategori | İçerik |
+| Category | Contents |
 |---|---|
-| Sistem | Recall devre dışı, Long Path, TPM bypass, VBS, klasik fotoğraf görüntüleyici |
-| Gizlilik & Telemetri | Telemetri, Cortana, MS reklamları, Edge/Office telemetri, Copilot |
-| Windows Update | Otomatik güncelleme durdurma, Store, Insider, sürücü güncellemeleri |
-| Görev Çubuğu & UI | Sol hizalama, Widgets, Search ikonu, kompakt mod, klasik sağ tık menüsü |
-| Oyun & Performans | Game Mode, Game Bar, HPET, UTC, OneDrive |
+| System | Disable Recall, Long Path support, TPM bypass, VBS, classic photo viewer |
+| Privacy & Telemetry | Telemetry, Cortana, MS ads, Edge/Office telemetry, Copilot |
+| Windows Update | Stop automatic updates, Store, Insider, driver exclusion |
+| Taskbar & Interface | Left alignment, Widgets, Search icon, compact mode, classic context menu |
+| Gaming & Performance | Game Mode, Game Bar, HPET, UTC, OneDrive |
 
-### UWP Uygulama Yöneticisi
-- Önceden yüklenmiş Windows uygulamalarını listeler
-- Arama / toplu seçim / kaldırma
-- Güvenlik seviyesi rozetleri: **Kaldırılabilir** · **Dikkatli** · **Kritik**
+### UWP Package Manager
+- Lists pre-installed Windows applications
+- Search, bulk select, and remove
+- Safety badges: **Removable** · **Caution** · **Critical**
 
-### Başlangıç Yöneticisi
-- Registry ve Startup klasöründeki öğeleri tablo halinde listeler
-  (`HKLM:Run`, `HKCU:Run`, `HKLMWoW:Run`, `LMStartupFolder`)
-- Seçili öğeleri devre dışı bırakma / yedekleme
+### Startup Manager
+- Lists registry and Startup folder entries (`HKLM:Run`, `HKCU:Run`, `HKLMWoW:Run`, `LMStartupFolder`)
+- Disable or remove selected items with backup support
 
-### Uygulama Yükleyici
-- GitHub Releases üzerinden otomatik en son sürüm indirme
-- Kategoriler: Araçlar · İnternet · Kodlama · Medya · Sistem
-- Dahil olan uygulamalar: 7-Zip, Firefox, Brave, Ungoogled Chromium, Tor Browser, Notepad++, VSCodium, Git, VLC, GIMP, LibreOffice, RustDesk ve daha fazlası
-- İndirme sonrası otomatik kurulum seçeneği
+### Application Installer
+- Downloads the latest release automatically via GitHub Releases API
+- Categories: Tools · Internet · Dev · Media · System
+- Includes: 7-Zip, Firefox, Brave, Ungoogled Chromium, Tor Browser, Notepad++, VSCodium, Git, VLC, GIMP, LibreOffice, RustDesk, and more
+- Optional auto-install after download
 
-### Disk Temizleyici
-Geçici dosyalar, önbellek, tarayıcı geçmişi, çöp kutusu, eski Windows güncellemeleri, hata günlükleri, küçük resim önbelleği — toplam boyut göstergesiyle.
+### Disk Cleaner
+Temporary files, cache, browser history, Recycle Bin, old Windows Update files, error logs, thumbnail cache — with total size indicator.
 
 ### DNS & Ping
-- Ağ adaptörü seçimi
-- Hazır DNS profilleri: Cloudflare · Google · Quad9 · OpenDNS · Özel
-- DNS önbelleği temizleme
-- Anlık ping testi (domain/IP girişi)
+- Network adapter selection
+- Independent IPv4 and IPv6 sections, each with Primary and Secondary DNS fields
+- One-click presets: Cloudflare · Google · Quad9 · OpenDNS
+- DNS cache flush
+- Live ping test (domain or IP input)
 
-### Donanım Bilgisi
-CPU, GPU, RAM, depolama, ağ adaptörü ve çevre birimlerini listeler.
-Raporu panoya kopyalama / dosya olarak kaydetme.
+> **Note — IPv6 DNS:** IPv6 DNS only works if your Internet Service Provider (ISP) supports IPv6. If you are experiencing connectivity issues, log into your router's admin panel (usually 192.168.1.1) and ensure IPv6 is enabled.
 
-### Seçenekler
-- Hızlı erişim menüsü, Windows ile başlatma, otomatik güncelleme
-- Dil seçimi (TR / EN / DE / FR / ES)
-- Tema rengi (8 renk seçeneği, gerçek zamanlı önizleme)
-- Güncelleme kontrolü ve sorun giderme araçları
+### Hardware Info
+Displays CPU, GPU, RAM, storage, network adapter, and peripherals in a card-based layout.
+Copy to clipboard or save as a report.
+
+### Options
+- Quick access menu, launch with Windows, update check on startup
+- Language selection (EN / TR / DE / FR / ES)
+- Accent colour (8 presets, real-time preview)
+- Update check and troubleshooting tools
 
 ---
 
-## Teknik Detaylar (Prototip)
+## Technical Details (Prototype)
 
-| Özellik | Detay |
+| Property | Detail |
 |---|---|
-| Dil | Saf HTML + CSS + Vanilla JS (bağımlılık yok) |
-| Tema | Koyu (dark), CSS custom properties ile |
-| Varsayılan vurgu rengi | `#8b5cf6` (mor) — çalışma anında değiştirilebilir |
-| Sekme sistemi | `go(index, el)` fonksiyonu ile dinamik içerik render |
-| Durum çubuğu | `st(msg, ok)` — yeşil/mor/kırmızı gösterge + mesaj |
-| Yedek | `backup()` — ileride registry snapshot alacak |
+| Language | Pure HTML + CSS + Vanilla JS (zero dependencies) |
+| Theme | Dark, driven by CSS custom properties |
+| Default accent | `#8b5cf6` (violet) — changeable at runtime |
+| Tab system | Dynamic content rendered via `go(index, el)` |
+| Status bar | `st(msg, state)` — green / violet / red indicator + toast |
+| Backup | `backup()` — will create a registry snapshot in the real app |
 
 ---
 
-## Dizin Yapısı
+## Directory Structure
 
 ```
 WinOptimizer/
-├── windows_optimizer_clean.html   # UI prototipi
-└── README.md
-```
-
-Gerçek uygulama geliştirme aşamasında eklenecek yapı:
-
-```
-WinOptimizer/
-├── src/
-│   ├── UI/                        # WPF / WinUI arayüzü
-│   ├── Core/                      # Optimizasyon mantığı
-│   ├── Modules/
-│   │   ├── WindowsTweaks.cs
-│   │   ├── UWPManager.cs
-│   │   ├── StartupManager.cs
-│   │   ├── AppInstaller.cs
-│   │   ├── DiskCleaner.cs
-│   │   ├── DNSManager.cs
-│   │   └── HardwareInfo.cs
-│   └── Backup/                    # Registry yedekleme
-├── windows_optimizer_clean.html   # UI referans prototipi
+├── index.html   — Application shell & tab structure
+├── styles.css   — All styles, modular and commented
+├── app.js       — All logic, backend bridge layer included
 └── README.md
 ```
 
 ---
 
-## Geliştirme Yol Haritası
+## Backend Integration
 
-- [x] UI prototipi (HTML/CSS/JS)
-- [ ] Proje iskeleti oluşturma (C# / WPF veya WinUI 3)
-- [ ] Registry okuma/yazma altyapısı
-- [ ] Her modülün gerçek sistem entegrasyonu
-- [ ] Registry yedekleme & geri yükleme
-- [ ] GitHub Releases API entegrasyonu (uygulama yükleyici)
-- [ ] Çoklu dil desteği
-- [ ] Kod imzalama & installer
+All system calls are routed through the `API` object at the top of `app.js`.
+To connect a C#, Python, or C++ backend, replace only the `exec()` method — the UI code remains untouched.
+
+```js
+// C# (WebView2)
+async exec(cmd, data = {}) {
+  window.chrome.webview.postMessage({ cmd, ...data });
+}
+
+// Python (FastAPI / Flask)
+async exec(cmd, data = {}) {
+  return fetch(`http://localhost:5000/api/${cmd}`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  }).then(r => r.json());
+}
+```
+
+**DNS (C# — netsh):**
+```csharp
+// IPv4
+netsh interface ipv4 set dns "Adapter" static <primary>
+netsh interface ipv4 add dns "Adapter" <secondary> index=2
+
+// IPv6
+netsh interface ipv6 set dns "Adapter" static <primary>
+netsh interface ipv6 add dns "Adapter" <secondary> index=2
+```
 
 ---
 
-## Gereksinimler (Planlanan)
+## Roadmap
+
+- [x] UI prototype (HTML / CSS / JS)
+- [ ] Project skeleton (C# / WPF or WinUI 3)
+- [ ] Registry read/write infrastructure
+- [ ] Real system integration for each module
+- [ ] Registry backup & restore
+- [ ] GitHub Releases API integration (app installer)
+- [ ] Multi-language support
+- [ ] Code signing & installer
+
+---
+
+## Requirements (*for the future C# application*)
 
 - Windows 10 21H2+ / Windows 11
-- .NET 4.8 veya .NET 8+
-- Yönetici (Administrator) izni
+- .NET 8+ 
+- Administrator privileges
 
 ---
 
-## Lisans
+## Requirements (for now)
 
-Henüz belirlenmedi.
+- Web Browser
+- Javascript Active
+
+## Licence
+
+Not yet decided.

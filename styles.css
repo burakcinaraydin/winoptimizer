@@ -84,7 +84,7 @@ body {
 .logo {
   width: 30px;
   height: 30px;
-  background: linear-gradient(135deg, var(--ac), var(--ac2));
+  background: var(--ac);
   border-radius: 8px;
   display: flex;
   align-items: center;
@@ -145,9 +145,9 @@ body {
   transition: width .8s ease;
 }
 
-.metric-fill.cpu  { background: linear-gradient(90deg, var(--ac), #c084fc); }
-.metric-fill.ram  { background: linear-gradient(90deg, #3b82f6, #60a5fa); }
-.metric-fill.disk { background: linear-gradient(90deg, #22c55e, #4ade80); }
+.metric-fill.cpu  { background: var(--ac); }
+.metric-fill.ram  { background: var(--ac); opacity: .75; }
+.metric-fill.disk { background: var(--ac); opacity: .55; }
 
 .h-sysinfo {
   font-size: 10px;
@@ -328,14 +328,12 @@ body {
 .btn:active { transform: scale(.97); }
 
 .btn.p {
-  background: linear-gradient(135deg, var(--ac), var(--ac2));
+  background: var(--ac);
   border-color: var(--ac2);
   color: #fff;
-  box-shadow: 0 2px 10px rgba(var(--ac-rgb), .25);
 }
 .btn.p:hover {
-  background: linear-gradient(135deg, #9d71f8, var(--ac));
-  box-shadow: 0 4px 16px rgba(var(--ac-rgb), .35);
+  background: var(--ac2);
 }
 
 .btn.d {
@@ -559,11 +557,11 @@ option { background: var(--bg3); }
 
 /* ─── Progress Bar ──────────────────────────────────────────────── */
 .prog-wrap { height: 3px; background: var(--bg5); border-radius: 2px; overflow: hidden; margin-top: 5px; }
-.prog { height: 100%; border-radius: 2px; background: linear-gradient(90deg, var(--ac), #c084fc); transition: width .5s ease; }
+.prog { height: 100%; border-radius: 2px; background: var(--ac); transition: width .5s ease; }
 
 /* cleaner bar */
 .clean-bar { height: 4px; background: var(--bg5); border-radius: 3px; overflow: hidden; }
-.clean-fill { height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--ac), #c084fc); }
+.clean-fill { height: 100%; border-radius: 3px; background: var(--ac); }
 
 /* ─── Download Item ─────────────────────────────────────────────── */
 .dl-item {
