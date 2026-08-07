@@ -1,0 +1,34 @@
+{
+  "_comment": "A daily-driver workstation. Conservative: keeps search, never touches printing or the network stack. Recall is always switched off because a rolling screenshot archive is not a decision worth deferring; deleting the archive it already built, and disabling Copilot, are left to the person at the keyboard.",
+  "extends": "Balanced",
+
+  "steps": {
+    "SvcWindowsSearch": "off",
+    "DnsLegacyResolution": "off",
+    "NetNagle": "off",
+    "NetStackReset": "off",
+    "PerfVisualEffects": "askuser",
+    "AppsDebloat": "askuser",
+
+    "PrivRecall": "on",
+    "PrivRecallData": "askuser",
+    "PrivCopilot": "askuser",
+    "PrivWidgets": "on"
+  },
+
+  "services": {
+    "keep": ["WSearch", "SysMain", "Spooler", "WpnService", "OneSyncSvc"]
+  },
+
+  "apps": {
+    "keep": [
+      "Microsoft.WindowsMaps",
+      "Microsoft.MicrosoftStickyNotes",
+      "Microsoft.YourPhone"
+    ]
+  },
+
+  "features": {
+    "keep": ["WindowsMediaPlayer"]
+  }
+}

@@ -1,0 +1,118 @@
+﻿{
+    "version":  "2.1.0",
+    "generatedUtc":  "2026-08-06T20:08:30.7230417Z",
+    "files":  [
+                  {
+                      "path":  "Core\\DSOpt.ps1",
+                      "sha256":  "57601081CAE54E2E3BB3DB97EF231979476D3391AA9FDF77A1D320F19A1C8760"
+                  },
+                  {
+                      "path":  "Modules\\00-Core.ps1",
+                      "sha256":  "65A6A634C9D20821D4D7D51893905D152B9DF073FCDCE7087BB1421414ABBD6F"
+                  },
+                  {
+                      "path":  "Modules\\01-Platform.ps1",
+                      "sha256":  "727B4D7FDB3435D639E4513542DB9568031D6CC70E9E2F4F3DDC310516EB54AF"
+                  },
+                  {
+                      "path":  "Modules\\02-Journal.ps1",
+                      "sha256":  "93E30B4D0BE5C9BBAF17B52C595FCBF57408B7C79410F7531C5658706CCD6F0F"
+                  },
+                  {
+                      "path":  "Modules\\03-Diagnostic.ps1",
+                      "sha256":  "59D45BB19C30720A8B0574496AACAF3F0FC829C4925C363DB79FC7221C385E7D"
+                  },
+                  {
+                      "path":  "Modules\\05-Config.ps1",
+                      "sha256":  "8BD397340B537FFF393E394F5C0D73825F26DCD5154B211C2F8E6CDE43E2144E"
+                  },
+                  {
+                      "path":  "Modules\\08-Preflight.ps1",
+                      "sha256":  "AAFB2B18392BFA930A09C9571EE9F53F860ABCE2326FAAA72891AB12950B9749"
+                  },
+                  {
+                      "path":  "Modules\\10-Safety.ps1",
+                      "sha256":  "F4DCB40B15F33343FF3E5EAA8223155B589D1B7E1CFC8E30B354E07197C790FB"
+                  },
+                  {
+                      "path":  "Modules\\15-Inventory.ps1",
+                      "sha256":  "E1ABF5B39FC56BA76BBEBFA35AB6E60CDDE58FEB8E389B7C25A32D5DD94C67E5"
+                  },
+                  {
+                      "path":  "Modules\\20-Cleanup.ps1",
+                      "sha256":  "E8D6A437FB202368FB11C911EC77AE8BE2003AECE64F260F4AA9AAB02C90A8FE"
+                  },
+                  {
+                      "path":  "Modules\\25-Space.ps1",
+                      "sha256":  "E09A7FBC5C939B6B9603A7A1484464672834722CA0A6B9951D2E73B7C40304D3"
+                  },
+                  {
+                      "path":  "Modules\\30-Disk.ps1",
+                      "sha256":  "7E3E9AF672685AF345E88F9891F155344E0B25EC0951BCFECB4AD2CD976501B3"
+                  },
+                  {
+                      "path":  "Modules\\35-Drivers.ps1",
+                      "sha256":  "9373441FEE2ED88656AC6D1A55F7BBA969729D4DAA85A5E6E7A0A14B9DE08A76"
+                  },
+                  {
+                      "path":  "Modules\\40-Health.ps1",
+                      "sha256":  "63F11CDA3653B513669220703B5C2C7DC08C1DB536D061763BDF695D3F6FF8C0"
+                  },
+                  {
+                      "path":  "Modules\\42-Stability.ps1",
+                      "sha256":  "F06B48494B78427E65824E7E94BFD716D3E4E3DC1BEE95019889F61A2E35C670"
+                  },
+                  {
+                      "path":  "Modules\\45-Security.ps1",
+                      "sha256":  "172A08BFB66F3DCB06D35CD3C210DA58C1F5AF7794E2D47B4003689DBFDEB06A"
+                  },
+                  {
+                      "path":  "Modules\\50-Privacy.ps1",
+                      "sha256":  "1EE8E103D482AA84DE07C0326F998DBB15C2624ABBF0197A1FE2090F209182D8"
+                  },
+                  {
+                      "path":  "Modules\\60-Services.ps1",
+                      "sha256":  "2078BE8CFA9B23B7041767AE9083D833D4B06CE3686358073BC41018B921E521"
+                  },
+                  {
+                      "path":  "Modules\\70-Network.ps1",
+                      "sha256":  "90667314ED1A37BD237CBE29161DE2B90BD6919F3885FD69C74D8AB42D8E1209"
+                  },
+                  {
+                      "path":  "Modules\\75-Dns.ps1",
+                      "sha256":  "7E41BD75B00D9447D21140792BB6009155621AE4B1321218DCA6AF602CE09A49"
+                  },
+                  {
+                      "path":  "Modules\\80-Performance.ps1",
+                      "sha256":  "EE8AABAFA851AD8194710355C43C0F8B93300ABD8B8E621360ED6A4F8365C2FF"
+                  },
+                  {
+                      "path":  "Modules\\82-BootPerf.ps1",
+                      "sha256":  "FC1DF34E77AF8DB1D906B14E653F2C6100096B1E077C5B5E4E5DC36B6A12D219"
+                  },
+                  {
+                      "path":  "Modules\\85-Apps.ps1",
+                      "sha256":  "B346763F6F51D224BD907ED29C1685BC41B21374D2A36ABF132C9FA9B182C1E0"
+                  },
+                  {
+                      "path":  "Modules\\87-Features.ps1",
+                      "sha256":  "C59A5BCBB7CA715E44CBC86205C107CD2EFD0E2D28B1DC6EFB953125855AA0EB"
+                  },
+                  {
+                      "path":  "Modules\\88-Postflight.ps1",
+                      "sha256":  "30B2B5C7B4247E482D3E3DD4AA6A76F27114FA1BC8D948ACDB32372DEB864DB3"
+                  },
+                  {
+                      "path":  "Modules\\90-Report.ps1",
+                      "sha256":  "9FA6739FBA206FB20CC45C9B6102BAF2E751AECD31CFB623AA91B9BC95886548"
+                  },
+                  {
+                      "path":  "Modules\\92-Notify.ps1",
+                      "sha256":  "D4F809DE2A0E04C98BF4995D6EFA337B4EBB61605939DE2CE5DE481EAA24DEB0"
+                  },
+                  {
+                      "path":  "Modules\\95-Status.ps1",
+                      "sha256":  "578984F3F0E822ADC928CD42738FD4D90FF830937025B32AF787C0B298E68F98"
+                  }
+              ]
+}

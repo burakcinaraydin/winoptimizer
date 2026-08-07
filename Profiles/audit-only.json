@@ -1,0 +1,34 @@
+{
+  "_comment": "Report and never change. Every writing step is disabled, so this profile can be run on a machine you are not allowed to modify. Pair it with -Only Preflight,Inventory,Security,Stability,Boot,Space for the fastest read-only pass.",
+  "extends": "Safe",
+
+  "steps": {
+    "Priv*": "off",
+    "Svc*": "off",
+    "Perf*": "off",
+    "Dns*": "off",
+    "Net*": "off",
+    "Disk*": "off",
+    "Feat*": "off",
+    "Apps*": "off",
+    "CleanMgr*": "off",
+    "TempFiles": "off",
+    "UpdateCache": "off",
+    "DeliveryOptimization": "off",
+    "SystemLogs": "off",
+    "ShellCaches": "off",
+    "RecycleBin": "off",
+    "BrowserCaches": "off",
+    "DevCaches": "off",
+    "WindowsOld": "off",
+    "EventLogs": "off",
+    "SpaceInstallerQuarantine": "off",
+    "DriverPrune": "off",
+    "HealthSfc": "off",
+    "HealthRestoreHealth": "off",
+    "HealthComponentCleanup": "off",
+    "HealthReservedStorage": "off",
+    "RestorePoint": "off",
+    "Retention": "off"
+  }
+}

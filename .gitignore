@@ -1,0 +1,12 @@
+# Runtime output — machine-specific, regenerated on every run
+Logs/
+Backups/
+Inventory/
+Reports/
+Quarantine/
+
+# Local preferences and run history, created automatically on first run
+config.json
+
+# Diagnostic bundle dropped on the Desktop by log-x.bat
+DSOPT-diagnostic.log

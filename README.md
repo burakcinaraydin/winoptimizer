@@ -1,0 +1,1066 @@
+# DSOpt
+
+**Delta-log & State-Aware Windows Optimizer** — a comprehensive Windows
+maintenance, audit and optimisation tool built to be run periodically. It asks
+for administrator rights itself, backs up before it changes anything, records
+**every** change so all of them can be reversed precisely, and remembers the
+decisions you make.
+
+The two halves of the name are the two things that make it different: a **delta
+log** of every individual change, precise enough to reverse each one, and a
+**state-aware** engine that checks what this machine actually is — and what it
+was the last time it ran — before it touches anything.
+
+```
+DSOpt\
+├─ Start.bat               ← double-click this, that is all
+├─ log-x.bat               ← puts the diagnostic file on the Desktop, ready to send
+├─ Core\
+│  └─ DSOpt.ps1            ← menu, profiles, elevation, rollback, scheduling
+├─ config.json             ← your preferences and history (created automatically)
+├─ manifest.json           ← optional integrity hashes of every script
+├─ Modules\                ← 27 modules
+├─ Profiles\               ← policy profiles that override individual steps
+├─ Tests\                  ← self-test suite (no dependencies required)
+├─ Logs\                   ← DSOPT-diagnostic.log, plus a transcript per run
+├─ Backups\                ← change journal, registry (.reg), service/task/DNS backups
+├─ Inventory\              ← machine snapshots used for drift detection
+├─ Quarantine\             ← files moved rather than deleted (created on demand)
+└─ Reports\                ← HTML, JSON and CSV reports, power/battery reports
+```
+
+> **Renamed from Windows Optimizer.** The entry script moved to
+> `Core\DSOpt.ps1`, but `Start.bat` and `log-x.bat` still live in the root and
+> are still the way in. If an older copy already made changes on this machine,
+> they remain reversible: rollback, the hosts-file clean-up and the scheduled
+> task all still recognise the names the previous version used.
+
+---
+
+## Quick start
+
+Double-click **`Start.bat`**. The menu opens:
+
+| Option | What it does |
+|---|---|
+| 1 | **Quick maintenance** — only operations with no risk |
+| 2 | **Standard maintenance** — recommended, the right balance for most people |
+| 3 | **Deep maintenance** — maximum gain, asks before each critical step |
+| 4 | **Simulation** — changes nothing, shows exactly what it would do |
+| 5 | Choose modules |
+| 6 | Disk clean-up + TRIM/defragmentation only |
+| 7 | Telemetry and privacy only |
+| 8 | System health scan only (DISM + SFC) |
+| **A** | **Security audit** — a 0-100 posture score; reports before it fixes |
+| **I** | **What changed** — drift since the last run (read-only) |
+| **P** | **Why is it slow?** — boot timings, stability and disk usage (read-only) |
+| **D** | **DNS settings** — Quad9 / AdGuard / Cloudflare / custom + DoH encryption |
+| **B** | **DNS benchmark** — which is fastest here, which blocks adverts |
+| **S** | **System status** — read-only dashboard, changes nothing |
+| 9 | Install or remove scheduled maintenance |
+| **X** | **Diagnostic file** — copy it to the Desktop so you can send it on |
+| R | **Roll back changes** (all of them, or just one kind) |
+
+The first time, start with **4 (Simulation)**, **S (Status)** or **P (Why is it
+slow?)** — all three show you the full picture without touching anything.
+
+---
+
+## What makes this different
+
+Most "optimisers" delete some temporary files and switch off some services. Four
+things here work differently, and they are the reason the tool exists.
+
+### 1. Rollback that actually rolls back
+
+Exporting a registry key to `.reg` and importing it back **only restores values
+that already existed**. It cannot delete a value that was created from nothing —
+and most of the policy values a privacy tweak writes are exactly that. A
+`.reg`-only rollback therefore leaves the machine changed while reporting
+success.
+
+Every change is written to `Backups\<timestamp>\change-journal.json` with enough
+information to reverse it precisely:
+
+```jsonc
+{
+  "kind": "registry",
+  "target": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection",
+  "name": "AllowTelemetry",
+  "oldValue": null,
+  "newValue": 0,
+  "existed": false,        // it did not exist before -> rollback DELETES it
+  "undo": "delete"
+}
+```
+
+Because the journal knows which module and which step made each change, rollback
+can also be selective:
+
+```powershell
+.\Core\DSOpt.ps1 -Rollback                          # everything
+.\Core\DSOpt.ps1 -Rollback -OnlyKind registry       # only registry values
+.\Core\DSOpt.ps1 -Rollback -OnlyModule PRIVACY      # only the privacy module
+.\Core\DSOpt.ps1 -ListChanges                       # show, undo nothing
+```
+
+The journal is flushed after every step, so an interrupted run still leaves a
+usable one behind.
+
+### 2. It refuses to work on a machine where working is a bad idea
+
+Before any module runs, a preflight gate checks whether it is sensible to
+proceed, and blocks individual *capabilities* rather than aborting:
+
+| Check | Effect |
+|---|---|
+| **SMART reports a failing drive** | **Defragmentation and heavy writes are blocked entirely** |
+| On battery below 40% | Long disk and CPU work skipped |
+| Under 2 GB free on the system drive | Heavy disk work blocked, clean-up prioritised |
+| Backup, antivirus scan or Windows Update busy | Disk-heavy work skipped |
+| **A restart is already pending** | **DISM and SFC are skipped** — the component store is mid-transaction and any verdict about it is unreliable. Interactive runs are offered the choice; silent ones skip. |
+| Running over Remote Desktop | Network changes require explicit confirmation; stack reset refused |
+| VSS disabled | Reported before the Aggressive profile is allowed to proceed |
+| Thermal zone above 90 °C | Sustained CPU work postponed |
+| Clock more than 60 s out | Reported and resynchronised (it silently breaks HTTPS and Windows Update) |
+| OEM code page cannot hold the profile path | Reported once, so mangled paths in tool output later are not a mystery |
+
+Every block is recorded against the steps it stopped, and **the summary lists
+what was skipped and why**. A run that reclaims nothing because a Defender scan
+was in progress says so, rather than leaving the number to be interpreted.
+
+Spending an hour writing to a dying drive is the fastest way to turn a
+recoverable problem into an unrecoverable one. That check alone justifies the
+module.
+
+### 3. It verifies afterwards, and undoes what broke
+
+After the run, the postflight module confirms that the machine still works: DNS
+resolves, Defender's real-time protection is on, twelve critical services are
+running, audio devices are healthy, the shell and Start menu are intact, and no
+new critical events were logged.
+
+If a check fails, the journal entries belonging to the responsible module are
+**reversed automatically**, the checks are re-run, and you are told exactly what
+happened.
+
+### 4. It tells you what changed on the machine
+
+Every run writes a full inventory — programs, Store packages, services, tasks,
+startup entries, drivers, Defender exclusions, the hosts file hash, firewall
+rule counts, trusted root certificates, browser extensions — and compares it
+with the previous one:
+
+```
+  > Comparing against the snapshot taken 12/07/2026 (12 days ago)
+    New programs: 3
+      PC Optimizer Pro 4.1
+      Driver Booster 11
+    New scheduled tasks: 1
+      \GoogleSystem\GoogleUpdater\GoogleUpdaterTaskSystem
+    NEW Microsoft Defender exclusions: path:C:\Users\...\AppData\Roaming
+    New trusted root certificates: CN=Some Proxy CA
+```
+
+This is entirely read-only, and it catches unwanted software better than any
+amount of cleaning does.
+
+---
+
+### 5. It knows which Windows this is, and behaves differently on each
+
+`Win32_OperatingSystem.Caption` is localised, carries marketing words
+('Evaluation', 'N') and does not reliably contain the word *LTSC* at all. So
+nothing here branches on it. The edition is decided from `EditionID`, the build
+number and `InstallationType`, and reduced to one of five **tiers**:
+
+| Tier | What changes |
+|---|---|
+| **Home** | No BitLocker, no Group Policy editor, no Sandbox, no Hyper-V. Telemetry level 0 is silently treated as 1. The full consumer surface is present, so the privacy module has the most to do here. Drive encryption is audited as **Device Encryption**, via `Win32_EncryptableVolume` — the BitLocker cmdlets do not exist on Home, and the check used to report "state could not be read" on every Home machine in existence |
+| **Pro** | Policy values apply; telemetry 0 is still treated as 1 |
+| **Enterprise** / Education | Telemetry level 0 is honoured in full |
+| **LTSC** | No Store, Copilot, Recall, Widgets or Spotlight **in the image at all** |
+| **Server** | The desktop-oriented steps are reported as not applicable |
+
+Presence beats edition wherever presence can be probed cheaply. The edition
+tells you what Microsoft shipped; it does not tell you what an administrator
+installed by hand afterwards, and plenty of LTSC machines have the Store or
+winget on them. `Get-WOPlatform` answers *what is this?*; `Get-WOAiSurface`
+answers *what is actually installed?* — and the steps that change things consult
+the second one.
+
+A step declares the surface it targets, and the gate is applied centrally:
+
+```
+Turning off Windows Copilot  ->  not applicable: Windows Copilot is not
+                                 part of Windows 11 IoT Enterprise LTSC 2024
+```
+
+rather than writing policy values for a feature that does not exist and then
+reporting it as turned off. **Printing "Copilot disabled" on a machine that
+never had Copilot is a claim the operator cannot check and has no reason to
+believe — and it teaches them to distrust everything else in the summary.**
+
+The gate fails **open**: an unrecognised surface name, or a probe that throws on
+a locked-down machine, never silently disables a step. And `"on"` in a policy
+profile still forces one through, for the case where the surface was added by
+hand.
+
+The same identification produces the single most valuable finding a maintenance
+tool can raise — **an out-of-support build** — with the right date, which is not
+derivable from anything on the machine: IoT Enterprise LTSC 2024 is serviced
+until 2034 and plain Enterprise LTSC 2024 until 2029, from identical binaries
+and a near-identical `EditionID`. Getting that pair the wrong way round is a
+five-year error, so the dates are a lookup table and an unlisted build reports
+`unknown` rather than a confident guess.
+
+Two traps this walked into, both now covered by the test suite:
+
+- **Evaluation media carries the suffix in `EditionID` itself.** A machine
+  reporting `IoTEnterpriseSEval` was not recognised as LTSC at all — it fell
+  through to the General Availability branch, was told its support ended in
+  2027 instead of 2034, and was offered Copilot and Recall steps for a surface
+  its image does not contain. The suffix is stripped for classification and
+  kept for reporting, because "this is evaluation media" is itself worth
+  saying: it stops booting when the period ends and cannot be upgraded in place.
+- **An empty folder is not evidence.** Windows leaves `CoreAIPlatform.00`
+  behind, empty, on machines that have never run Recall. Presence of the folder
+  proves nothing; presence of *bytes* in it proves a great deal. Recall now
+  counts as present only if the optional feature is in the image, the edition
+  ships it, or there are actual snapshots on disk.
+
+### 6. One file you can just send to someone
+
+When something goes wrong, nobody wants to be asked for "the log". There are
+several, they are long, and the interesting part is a thousand lines down.
+
+`Logs\DSOPT-diagnostic.log` is a single file that stands on its own. Every run
+appends a block to it, and only the **last two runs** are kept, so it never has
+to be managed and never grows:
+
+```
+=============================== DSOPT RUN BOUNDARY ===============================
+### DSOPT RUN  2026-08-05 23:27:17  |  status CRASHED
+
+[ RESULT ]        what ran, what changed, how long, security score, boot time,
+                  restore point, postflight verdict, where the log and backups
+                  are - and BOTH space figures, with the gap accounted for
+[ MACHINE ]       OS, build and EditionID, model, CPU, RAM, uptime, PowerShell
+                  version, locale and OEM code page, whether the run was elevated
+[ VOLUMES ]       free space per drive, and what changed this run
+[ INCIDENTS ]     every failure, captured while the ErrorRecord was still intact:
+                  exception type, message, category, error id, target, the exact
+                  script and line, the source line itself, the PowerShell call
+                  stack, the CLR stack and the inner exception chain
+[ ERROR LINES ]   everything reported at ERR level, including errors that never
+                  raised an exception and so never reached a catch block
+[ FAILED STEPS ]  which steps failed, and why
+[ SKIPPED STEPS ] every step that did not run, grouped by the reason it did not
+[ FINDINGS ]      Critical/High/Medium findings with their remedies, then the
+                  titles of the lower-severity ones, so "2 of 3" is never left
+                  as an unexplained difference
+[ WINDOWS ERROR EVENTS DURING THIS RUN ]
+[ LOG TAIL ]      the last 60 lines of that run's own log, for context
+```
+
+### Two space figures, not one
+
+`Deleted by clean-up` is what was removed and is never negative.
+`Net free space change` is the free space at the end minus the free space at the
+start, and it is **routinely negative on a perfectly good run** — a verified
+restore point costs more than most clean-ups recover, and the machine carries on
+using its disk for the half hour the run takes.
+
+Reporting only the second one, under the word *reclaimed*, invited exactly one
+reading: that the tool had made things worse. Both are now shown, and whenever
+they disagree the difference is attributed — measured shadow-copy growth, the
+size of this run's backups, and any clean-up steps that preflight blocked.
+
+The forensic sections appear only when the status is not `OK`, so a healthy run
+adds about thirty lines. The status word is worst-first:
+`CRASHED` → `BROKEN` (postflight failed) → `FAILED` → `ERRORS` → `ATTENTION` → `OK`.
+
+It is written from a `finally` block, so a run that crashes outright still
+produces an entry — which is the case that matters.
+
+**To send it:**
+
+```powershell
+.\Core\DSOpt.ps1 -LogX            # copies it to the Desktop
+.\Core\DSOpt.ps1 -LogX -Redact    # ...with the user and computer name stripped
+```
+
+or double-click `log-x.bat`, or press `X` in the menu. It lands on the Desktop
+as `DSOPT-diagnostic-<COMPUTER>-<timestamp>.log`, ready to attach to a message.
+`-LogX` needs no administrator rights and takes no lock — it has to work on a
+machine that is already misbehaving.
+
+---
+
+## Scope: crash dumps are deliberately excluded
+
+**This tool never reads, copies, analyses or deletes memory dumps, minidumps,
+`LiveKernelReports`, per-application `CrashDumps` folders or Windows Error
+Reporting records.**
+
+They are the only evidence a crash leaves behind, and what happens to them is
+the owner's decision, not a maintenance tool's. The exclusion is enforced in one
+place — `Test-WOCrashDumpPath` in `Modules\00-Core.ps1` — which the folder
+deletion helper consults before touching anything, and the corresponding
+`cleanmgr` categories are on a permanent never-select list. The self-test suite
+asserts all of this so it cannot regress.
+
+The one related setting that *is* applied belongs to privacy rather than
+clean-up: Windows Error Reporting **uploads** to Microsoft are disabled. Local
+records are left exactly as they are.
+
+---
+
+## The modules
+
+### Platform — read-only, always
+Not a module you can select: it runs at the top of preflight and is loaded
+before everything else, so any module can ask *does this machine even have
+that?* before writing settings for a feature the edition never shipped. Edition,
+tier, servicing channel, build, end-of-support date, and a live probe of what is
+actually installed (Store, winget, Copilot packages, the Recall optional feature
+and its stored data). See "It knows which Windows this is" above.
+
+### Preflight — read-only
+Battery and mains state, battery wear, free space and a fill-rate projection,
+drive health, competing processes, pending restart, session type, VSS
+availability, temperature, clock skew.
+
+### Safety
+System restore point (24-hour limit lifted, shadow storage set to 5%) — and
+crucially, **verified afterwards**, because `Checkpoint-Computer` can return
+success having created nothing. If no restore point exists, the Aggressive
+profile is downgraded to Balanced (automatically in silent mode, on request when
+interactive). Plus `.reg` exports, service/task/startup CSVs and the hardware
+profile.
+
+Retention pruning and log archiving deliberately do **not** live here: they run
+at the end of every run, so a read-only pass that never loads this module still
+tidies up the log, report and inventory files it wrote. The `Retention` policy
+key still switches them off.
+
+### Inventory — read-only
+Full machine snapshot and drift detection (see above).
+
+### Cleanup
+**`cleanmgr` fully automated.** `StateFlags0064` is written to every category
+under `VolumeCaches`, then `cleanmgr /sagerun:64` runs — no window, no prompts.
+The script waits for `cleanmgr` and `dismhost` to finish (45-minute ceiling).
+
+Category policy is layered against data loss:
+
+| Category | Status |
+|---|---|
+| `DownloadsFolder` | **Never selected** — it deletes the Downloads folder |
+| `User file versions` | **Never selected** — File History versions |
+| Memory dump, minidump and all Error Reporting categories | **Never selected** — out of scope by design |
+| Recycle Bin, driver packages, Update Cleanup, language packs, setup logs | Balanced and above |
+| `Previous Installations` (Windows.old), `Windows ESD installation files` | **Aggressive only** — breaks rollback and "Reset this PC" |
+
+About thirty locations `cleanmgr` never touches are cleaned separately: per-user
+Temp and INetCache, Windows Update cache (services stopped first), Delivery
+Optimization, font/icon/thumbnail caches, D3D/NVIDIA/AMD/Intel shader caches,
+browser caches (cookies and passwords preserved, skipped while the browser is
+running), npm/pip/yarn/NuGet/Go/Cargo caches, `$WinREAgent`, CBS/DISM/Panther logs.
+
+**Clearing the event logs is not one of them.** It belongs to no profile, not
+even Aggressive: it reclaims a few hundred megabytes at the very most, improves
+nothing measurable, and deletes the only record of why the machine last crashed,
+which driver keeps failing and which service will not start — including the
+history this tool's own Stability module trends across runs. It remains
+available for the one case that justifies it (a genuinely full disk with a
+multi-gigabyte Security log) and has to be asked for by name:
+`-ClearEventLogs`, which still confirms before acting.
+
+### Space analysis
+Largest folders and files, shadow copy and restore point usage, WSL/Docker/
+Hyper-V/VirtualBox disk images, stale user profiles, cloud placeholders held
+locally, duplicate large files, and **orphaned Windows Installer packages** —
+frequently 10-30 GB of `.msi`/`.msp` files in `C:\Windows\Installer` that no
+installed product references.
+
+Because that detection is heuristic, the Aggressive profile **moves** them to
+`Quarantine\` rather than deleting them. If nothing breaks over the following
+weeks, delete the folder; if a repair or uninstall asks for its original media,
+move the files back.
+
+### Disk
+Physical media type is detected per volume. If `Get-PhysicalDisk` returns
+`Unspecified`, it falls back in order: BusType=NVMe → SSD, SpindleSpeed=0 → SSD,
+SpindleSpeed>0 → HDD, model name containing SSD/NVMe/M.2 → SSD.
+
+| Media | Action |
+|---|---|
+| **SSD / NVMe** | `Optimize-Volume -ReTrim`. **Never defragmented** — pointless write cycles that shorten its life. |
+| **HDD** | Fragmentation analysis. Above 10%, `-Defrag` then `defrag /B`. Below 15% free space it is not safe, so it is skipped. |
+| **Storage Spaces (tiered)** | `-TierOptimize` |
+| **Virtual disk** | `-SlabConsolidate` + `-ReTrim` |
+| **Undetermined** | `-ReTrim` only (harmless on an HDD) |
+
+Also: TRIM support verified and enabled when an SSD is present · SMART health,
+temperature, wear and power-on hours · **SSD wear trending across runs**, giving
+an estimate of remaining rated life · dirty bit check and `Repair-Volume -Scan` ·
+last access time updates disabled · MFT zone widened · Storage Sense configured
+(the Downloads folder is **preserved**).
+
+### Drivers
+Devices reporting a problem, with the Device Manager error code translated into
+plain language · driver ages for graphics, network, storage and chipset · driver
+store size and duplicate packages · superseded third-party packages pruned with
+`pnputil` · ghost devices no longer attached · **Driver Verifier left switched
+on**, a forgotten debugging setting that silently halves performance.
+
+### Health
+`DISM /CheckHealth` → `/ScanHealth` → `/RestoreHealth` → `sfc /scannow` →
+`/StartComponentCleanup` (`/ResetBase` on Aggressive) · WinSxS analysis · WMI
+repository consistency · **WinRE state** (a disabled recovery environment is
+invisible until the day it is needed, and it carries security weight —
+CVE-2024-20666 was a BitLocker bypass fixed only by updating WinRE) · **backup
+readiness**, which reports plainly when no backup mechanism of any kind exists ·
+power efficiency and battery reports.
+
+### Stability — read-only
+Event-log analysis only, no dump files: WHEA hardware errors (corrected and
+uncorrected), unexpected shutdowns, disk and file system errors, services
+failing to start repeatedly, the most frequent error sources, and Windows' own
+reliability index trended over time.
+
+### Security
+A **0-100 posture score** built from around forty weighted checks. Audits by
+default; only fixes when `config.json > security.autoFix` is set, the Aggressive
+profile is used, or a policy profile turns a specific step on — because a
+deliberate choice silently reversed is worse than one reported.
+
+| Area | Checked |
+|---|---|
+| Defender | Real-time protection, tamper protection, definition age, cloud protection, PUA blocking, **exclusions** (with broad ones flagged separately), controlled folder access |
+| SmartScreen | Explorer and Edge |
+| Firewall | All three profiles, default inbound action, wide-open rules |
+| UAC | `EnableLUA`, `ConsentPromptBehaviorAdmin`, secure desktop |
+| Legacy protocols | SMBv1, SMB signing, PowerShell 2.0 engine, **WDigest plaintext credentials**, LLMNR, old TLS versions |
+| Remote access | RDP and whether NLA is required, WinRM listeners, shares open to Everyone, Remote Registry |
+| Accounts | Guest account, administrators with no required password, **autologon passwords stored in clear text** |
+| Boot integrity | Secure Boot, TPM, BitLocker **and whether a recovery password protector exists**, VBS/HVCI, Kernel DMA protection |
+| Other | AutoRun/AutoPlay, Office macro policy, unrecognised trusted root certificates, listening ports |
+
+### Privacy
+**Windows:** diagnostic data level, DiagTrack/dmwappushservice/diagnosticshub,
+20+ telemetry scheduled tasks, ETW AutoLogger traces, advertising ID, suggested
+content and lock screen adverts (every ContentDeliveryManager suggestion slot),
+activity history, typing/inking personalisation, online speech recognition,
+Bing/Cortana web search, error report uploads, CEIP, Delivery Optimization peer
+sharing, Wi-Fi Sense, Edge telemetry policies, OneDrive adverts in Explorer.
+
+#### Recall: turning it off is only half of it
+
+Windows Recall screenshots the desktop every few seconds and keeps the images —
+plus the text OCR pulls out of them — under
+`%LOCALAPPDATA%\CoreAIPlatform.00\`, readable by anything running as that user.
+
+**Disabling Recall does not delete a single one of them.** Every guide that
+stops at `DisableAIDataAnalysis` leaves months of screenshots exactly where they
+were, and the machine then reports Recall as "off" while the archive sits there.
+So this is two steps, in this order:
+
+| Step | What it does |
+|---|---|
+| `PrivRecall` | `DisableAIDataAnalysis` (stops new snapshots), **`AllowRecallEnablement`** (stops it being switched back on from Settings), `DisableClickToDo`, per-user and machine-wide. On **Aggressive**, `Disable-WindowsOptionalFeature -FeatureName Recall` removes the components from the image as well |
+| `PrivRecallData` | **Deletes the store itself**, in every user profile that has one — not just the one running the tool, which under elevation is the administrator and rarely the person whose screen was recorded |
+
+The deletion **always asks first** and is **not covered by `-Rollback`** or by
+the restore point, which it says plainly before it acts. There is deliberately
+no backup: copying the archive somewhere else to make the deletion undoable
+would leave the same screenshots on the same disk.
+
+Before deleting, it reports what it found — size, snapshot count and which
+profile each store belongs to — and if a file is held open by a still-running
+process it says so and tells you to restart and repeat, rather than reporting
+a clean sweep it did not achieve. A store found while Recall is *already* off
+is raised as a **High** finding, because that is precisely the state nobody
+knows they are in.
+
+#### Copilot
+
+`TurnOffWindowsCopilot` was the policy for the 23H2 sidebar. In 24H2 Copilot
+became an ordinary Store application and the shell stopped reading that policy
+for its own button — it reads `Shell\Copilot\IsCopilotAvailable` instead. Both
+are written, plus the taskbar button, the Bing Chat entry point and Edge's three
+separate Copilot page-context policies.
+
+The application itself is **not** removed by the privacy module. It is a Store
+app, so removing it belongs to `-Debloat`, and it is on that list.
+`MicrosoftWindows.Client.CoPilot` is deliberately *not*: that one is part of the
+shell, and removing it breaks the taskbar rather than debloating anything.
+
+**Widgets/News** are a separate step again (`PrivWidgets`), so a machine can
+keep one and lose the other.
+
+**Third party:** NVIDIA telemetry service, tasks and FTS registry keys ·
+Microsoft Office (telemetry, connected experiences, content analysis) · Chrome
+and Firefox policy keys · Adobe Genuine services · developer tools
+(.NET CLI, PowerShell, Azure CLI, Next.js, Gatsby, Homebrew) via environment
+variables, including the cross-vendor `DO_NOT_TRACK`.
+
+**Background updaters:** Google Update, Adobe Acrobat Update, Edge Update,
+Brave/Opera updater, Dropbox Update — constantly running tasks disabled;
+`-UpdateApps` (winget) is a more efficient way to update everything at once.
+
+With `-BlockTelemetryDomains`, a deliberately narrow hosts list is added. Windows
+Update, licensing, the Store, time synchronisation and security domains are
+**not** on it. It is written as a marked block and `-Rollback` removes it cleanly.
+
+### Services
+Conservative: `Manual` is preferred over `Disabled` wherever it will do, so an
+application that genuinely needs a service can still have Windows start it on
+demand. Security, networking, audio, WMI, the task scheduler and VSS are on a
+protected list and are never touched.
+
+**Hardware-aware:** services for hardware that does not exist are set to Manual —
+no Bluetooth → `bthserv`/`BTAGService`; no scanner or camera → `stisvc`; no smart
+card reader → `SCardSvr`; no NFC → `SEMgrSvc`; no touch screen →
+`TabletInputService`; Hyper-V not installed → nine guest services; not
+domain-joined → `Netlogon`/`CscService`; BitLocker unused → `BDESVC`. Plug the
+hardware in later and Windows starts the service itself.
+
+> Hyper-V detection looks for the `vmms` service.
+> `Win32_ComputerSystem.HypervisorPresent` is **not** used: it also returns
+> `True` when VBS, Memory Integrity or WSL2 is enabled, which leads to the wrong
+> decision.
+
+Other context-sensitive decisions:
+- **SysMain**: kept **on** when the system drive is an HDD (where it genuinely helps). On an SSD the Windows 11 default is preserved; even on Aggressive it is now *offered* rather than applied, with the honest caveat that "disable Superfetch on an SSD" is Windows 7 advice, that Microsoft ships it enabled on SSD systems deliberately, and that the only symptom worth acting on is sustained SysMain disk usage in Task Manager
+- **Spooler**: preserved when a physical printer exists, Manual on Aggressive otherwise
+- **Xbox services**: preserved when Steam or Epic is installed
+- **Startup delay**: only removed on SSD systems
+- **A detected VPN** means network services are left alone
+
+Plus detection of automatic services and scheduled tasks whose executable no
+longer exists — leftovers that fail at every boot for nothing.
+
+### Network
+Cache clearing (DNS/ARP/NetBIOS/destination) · adapter and Wi-Fi signal status ·
+`autotuninglevel=normal` (many "optimisers" break this) · CUBIC congestion
+control · RSS · throttling removed · adapter power-down disabled (laptop +
+wireless deliberately preserved) · proxy and PAC URL inspection · IPv6 sanity
+check · saved Wi-Fi profiles, with open networks set to auto-connect flagged ·
+firewall rule health · ghost and virtual adapters.
+
+And measurement rather than adjectives:
+
+- **Connection quality**: 40 probes → median, p95, **jitter** and **packet loss**
+- **Real path MTU**, found by binary search. On a PPPoE line the real MTU is 1492 and a configured 1500 makes large downloads and some HTTPS sites hang — a symptom that looks like anything but MTU
+- **Download throughput**, a single 10 MB transfer, enough to tell "the line is slow" from "one application is slow"
+
+Nagle's algorithm and the stack reset require explicit confirmation, and the
+stack reset is **refused outright** inside a Remote Desktop session.
+
+### DNS
+
+The most-asked-about part, so it is documented in full.
+
+#### Decision logic — when you are asked, and when you are not
+
+| Situation | Behaviour |
+|---|---|
+| The adapter **already has a manually entered DNS** (IPv4 **or** IPv6) | **Never asked.** That DNS is kept exactly as it is; improvements are layered on top. |
+| A choice was already made **through this tool** | **Never asked.** The saved preference is silently reapplied and verified. |
+| DNS is **automatic (DHCP/router)** and no preference exists | You are offered a choice. In `-Silent` mode nothing is changed. |
+| `-Dns <name>` was given | Overrides everything and is applied directly. |
+
+The "manually entered" test looks at **both IPv4 and IPv6** — whether
+`NameServer` is populated in the registry, or the value comes from
+`DhcpNameServer`. If you have set a custom DNS only on the IPv6 side, that counts
+and you are not asked.
+
+#### Providers
+
+`-ListDnsProviders` prints the full list. Fifteen presets:
+
+| Key | Provider | Blocking |
+|---|---|---|
+| `Cloudflare` | 1.1.1.1 / 1.0.0.1 | none |
+| `CloudflareSecurity` | 1.1.1.2 / 1.0.0.2 | malware |
+| `CloudflareFamily` | 1.1.1.3 / 1.0.0.3 | malware + adult content |
+| `Quad9` | 9.9.9.9 / 149.112.112.112 | malware + DNSSEC |
+| `Quad9ECS` | 9.9.9.11 / 149.112.112.11 | malware + DNSSEC (CDN-friendly) |
+| `Quad9Unsecured` | 9.9.9.10 / 149.112.112.10 | none |
+| `AdGuard` | 94.140.14.14 / 94.140.15.15 | **ads + trackers** + malware |
+| `AdGuardFamily` | 94.140.14.15 / 94.140.15.16 | ads + trackers + adult content |
+| `Mullvad` | 194.242.2.3 | ads + trackers |
+| `ControlD` | 76.76.2.2 / 76.76.10.2 | ads + trackers + malware |
+| `Dns0` | 193.110.81.0 / 185.253.5.0 | malware (EU, GDPR) |
+| `Dns0Zero` | 193.110.81.9 / 185.253.5.9 | malware (aggressive) |
+| `Google` | 8.8.8.8 / 8.8.4.4 | none |
+| `OpenDNS` | 208.67.222.222 / 208.67.220.220 | phishing |
+| `OpenDNSFamily` | 208.67.222.123 / 208.67.220.123 | adult content |
+| `Auto` | — | back to DHCP |
+
+Each provider is defined with its IPv4, IPv6 and DoH template together. For a
+custom server: `-Dns "10.0.0.1,10.0.0.2"` (IPv6 may be mixed in), optionally with
+`-DnsDohTemplate https://.../dns-query`.
+
+#### Benchmark
+
+Menu option **B**, or `-BenchmarkDns`. Every provider is tested **in parallel**
+(a runspace pool, turning a minute of serial probing into a few seconds): three
+real queries each, average latency, and for ad-blocking providers, how many of
+three known ad domains are blocked. Your current/router DNS is included in the
+comparison.
+
+Results vary enormously by country and ISP — there is no universal "best DNS",
+which is why measuring matters. Some providers are unreachable from some
+networks entirely.
+
+**Reachability classification.** When UDP/53 is silent, TCP/53 is tried as well,
+because the two say different things:
+
+| Label | Meaning |
+|---|---|
+| `## ms` | Plain DNS works, safe to select |
+| `DoH only` | The server is up (TCP/53 open) but plain DNS traffic is blocked — usually an ISP filter. **Selecting it as a plain DNS would stop name resolution**; it works only over DoH |
+| `UNREACHABLE` | Not reachable at all, do not select |
+
+The same check runs **before** DNS is applied: an unreachable server is never
+applied, and a "DoH only" server is refused when there is no DoH template or the
+Windows version does not support DoH. Silent mode takes no risks. So there is no
+apply-then-roll-back cycle.
+
+> So that one momentary hiccup does not cause a false alarm, if every quick
+> attempt fails the server is confirmed once more with the normal timeout.
+> Likewise the ad-blocking test sends a control query first — if the server does
+> not answer at all, the result is "undetermined" rather than "blocked".
+
+#### Improvements applied either way
+
+These run whether you set the DNS or someone else did:
+
+**DoH (DNS over HTTPS) encryption.** The server is added to Windows' known-DoH
+table (`Add-DnsClientDohServerAddress`), then enabled per adapter under
+`DohInterfaceSettings`. The default mode is "prefer encrypted, fall back to plain
+if necessary", so a hiccup never leaves you offline. Strict mode
+(`-DnsStrictDoh`) prevents the fallback.
+
+**IPv4/IPv6 consistency repair.** Having a custom DNS on one address family while
+the other stays automatic is a common and insidious mistake: some queries bypass
+your chosen provider and go to the router, so the blocklist stops applying. The
+tool completes the missing side using the corresponding addresses of the **same
+provider**, and tells you when the network has no usable IPv6.
+
+**DNS leak protection.** SMHNR (Smart Multi-Homed Name Resolution) is disabled —
+Windows normally sends a query to every adapter at once and uses the first
+answer, which on a VPN means queries leaking outside the tunnel. Parallel A/AAAA
+queries and LLMNR are disabled too (LLMNR is what Responder-style tools use to
+steal credentials).
+
+**Cache tuning.** Failed queries are not cached (so a transient DNS error does
+not leave a site "not found" for fifteen minutes); successful answers are kept
+for at most four hours.
+
+**mDNS / NetBIOS restriction** — Aggressive profile, with confirmation. Affects
+printer discovery, Chromecast/AirPlay and older shares.
+
+**Health verification.** At the end of every run the active DNS latency is
+measured, and blocking status and DoH activation are reported.
+
+#### The safety net
+
+After DNS is changed, name resolution is tested. If it fails, **the previous
+setting is restored immediately** and you are told. You are never left without
+internet.
+
+Your previous DNS settings are written to `Backups\<timestamp>\dns-settings.json`
+on every run; `-Rollback` restores them, removes the DoH registrations and clears
+the saved preference (so you are asked again next time).
+
+### Performance
+Power plan (Balanced preserved on laptops for battery life; Ultimate Performance
+on desktops) · disk timeout and USB selective suspend disabled · Fast Startup
+evaluated · page file analysis, including whether it sits on a slower drive ·
+memory management (`DisablePagingExecutive` **only on 16 GB+**) · processor
+scheduling · balanced visual effects (ClearType and thumbnails preserved) · Game
+Mode on / Game DVR off · hardware-accelerated GPU scheduling · menu delays ·
+working set trimming.
+
+### Boot and sleep — read-only
+Windows records precise boot timings itself. This module reads them, so instead
+of "you have too many startup programs" you get:
+
+```
+  Last boot: 47.3 s total  (31.2 s to the desktop, 16.1 s settling afterwards)
+  Average over the last 12 boots: 44.8 s   Best: 38.1 s
+
+  Components that delayed recent boots (average, worst first):
+      8.4 s  [application ] Dropbox
+      5.1 s  [service     ] Some Vendor Update Service
+      2.2 s  [driver      ] rtkvhd64.sys
+```
+
+Boot time is stored in the history and trended in the report, so a regression
+shows up against the drift list that explains it.
+
+Also: what is preventing sleep (`powercfg /requests`), what last woke the
+machine, armed wake timers, devices allowed to wake it, and the **sleep study**
+report on modern standby laptops — the one artefact that explains "it was at 90%
+last night and it is flat now".
+
+### Applications
+Installed program summary and the largest ones · redundant runtimes (duplicate
+Visual C++ redistributables, out-of-support .NET versions, multiple Java
+installations) · `-UpdateApps` for bulk winget upgrades · `-WindowsUpdate` for
+scanning and installing · `-Debloat` removes about 45 Store apps (roughly 30
+packages including the Store itself, Terminal, Calculator, Photos, Windows
+Security, runtimes and `XboxIdentityProvider` are on a protected list) · broken
+shortcut detection.
+
+### Features
+Obsolete and risky optional features (SMB1, the PowerShell 2.0 engine, Internet
+Explorer, XPS services, Work Folders) · installed capabilities · **unused
+language packs**, which routinely account for gigabytes and enlarge the servicing
+payload of every cumulative update.
+
+### Postflight
+Described above.
+
+---
+
+## From the command line
+
+```powershell
+# Standard maintenance, no questions
+.\Core\DSOpt.ps1 -Mode Balanced -Silent
+
+# Show what it would do, change nothing
+.\Core\DSOpt.ps1 -DryRun -Mode Aggressive
+
+# Read-only: audit and diagnose without touching anything
+.\Core\DSOpt.ps1 -Only Preflight,Inventory,Security,Stability,Boot,Space
+
+# DNS
+.\Core\DSOpt.ps1 -ListDnsProviders          # list the providers
+.\Core\DSOpt.ps1 -BenchmarkDns              # benchmark them
+.\Core\DSOpt.ps1 -Only Dns -Dns AdGuard     # set DNS only
+.\Core\DSOpt.ps1 -Dns "10.0.0.1,10.0.0.2"   # custom addresses
+.\Core\DSOpt.ps1 -Dns Auto                  # back to automatic
+
+# Read-only status dashboard
+.\Core\DSOpt.ps1 -Status
+
+# Everything
+.\Core\DSOpt.ps1 -Mode Aggressive -Debloat -UpdateApps -WindowsUpdate -DisableHibernation -Dns Quad9
+
+# Roll back
+.\Core\DSOpt.ps1 -Rollback
+.\Core\DSOpt.ps1 -Rollback -OnlyKind registry,service
+.\Core\DSOpt.ps1 -ListChanges
+
+# Weekly automatic maintenance (Sunday 03:00, as SYSTEM)
+.\Core\DSOpt.ps1 -InstallSchedule Weekly
+
+# Apply a policy profile
+.\Core\DSOpt.ps1 -PolicyProfile workstation
+
+# Several machines at once
+.\Core\DSOpt.ps1 -ComputerName PC1,PC2,PC3 -Credential (Get-Credential)
+
+# Something went wrong - send the diagnostic file
+.\Core\DSOpt.ps1 -LogX                      # copies it to the Desktop
+.\Core\DSOpt.ps1 -LogX -Redact              # ...anonymised first
+log-x.bat                                         # the same thing, double-clickable
+
+# Housekeeping
+.\Core\DSOpt.ps1 -UpdateManifest            # refresh integrity hashes
+.\Core\DSOpt.ps1 -SupportBundle -Redact     # collect logs for sharing
+```
+
+> **Note on `Start.bat` and list parameters.** `powershell.exe -File` cannot pass
+> array arguments: given `-Only A,B` it binds the literal string `"A,B"`, and
+> given `-Only A B` it binds only the first element. `Start.bat` therefore uses
+> `-Command`, and so does the elevation relaunch, so list parameters behave
+> exactly as they do from a PowerShell prompt.
+
+### Parameters
+
+| Parameter | Description |
+|---|---|
+| `-Mode Safe\|Balanced\|Aggressive` | Profile. Defaults to the value in `config.json`, otherwise `Balanced`. |
+| `-Only` / `-Skip` | Modules: `Preflight, Safety, Inventory, Cleanup, Space, Disk, Drivers, Health, Stability, Security, Privacy, Services, Network, Dns, Performance, Boot, Apps, Features, Postflight` |
+| `-DryRun` | Simulation — nothing is changed |
+| `-Silent` | Asks nothing (for scheduled tasks). Steps that need confirmation are **skipped**, not assumed to be agreed — a policy profile can force any of them on. |
+| `-Quiet` | No console output, log file only |
+| `-Detailed` | Show the DEBUG stream on the console. It is written to the log file either way. |
+| `-Status` | Read-only status dashboard, then exit |
+| `-PolicyProfile <name>` | Apply a policy profile from `Profiles\` |
+| `-Dns <name\|IP list\|Auto>` | DNS provider selection |
+| `-DnsDohTemplate <url>` | DoH template for a custom DNS |
+| `-DnsStrictDoh` | Encrypted DNS only, never fall back to plain |
+| `-ListDnsProviders` | Print the provider list, then exit |
+| `-BenchmarkDns` | Run the DNS benchmark, then exit |
+| `-NoRestorePoint` | Do not create a restore point |
+| `-SkipHealthScan` | Skip the DISM/SFC scans |
+| `-Debloat` | Remove pre-installed Store applications |
+| `-UpdateApps` | Update everything with winget |
+| `-WindowsUpdate` | Scan for and install Windows updates |
+| `-DisableHibernation` | Turn off hibernation (deletes `hiberfil.sys`) |
+| `-ResetNetworkStack` | Reset Winsock/TCP-IP (requires a restart) |
+| `-BlockTelemetryDomains` | Add telemetry blocking to the hosts file |
+| `-ClearEventLogs` | Clear the Windows event logs. Not part of any profile — see below. |
+| `-Rollback` / `-RollbackFrom <folder>` | Reverse recorded changes |
+| `-OnlyKind` / `-OnlyModule` | Restrict the rollback to one kind or module |
+| `-ListChanges` | List recorded changes without undoing anything |
+| `-InstallSchedule Daily\|Weekly\|Monthly` | Install scheduled maintenance |
+| `-UninstallSchedule` | Remove scheduled maintenance |
+| `-ComputerName` / `-Credential` | Run against remote machines and collect their reports |
+| `-CheckUpdate` | Check the configured manifest URL for a newer release |
+| `-UpdateManifest` | Regenerate `manifest.json` integrity hashes |
+| `-LogX` | Copy `Logs\DSOPT-diagnostic.log` to the Desktop, ready to send. No admin rights needed. Add `-Redact` to strip the user and computer name. |
+| `-SupportBundle` / `-Redact` | Collect logs and reports into a zip, optionally anonymised |
+| `-OpenReport` | Open the HTML report when finished |
+
+---
+
+## config.json
+
+Created automatically after the first run. It remembers your preferences so that
+periodic runs do not ask the same questions again:
+
+```jsonc
+{
+  "version": 4,
+  "mode": "Balanced",
+  "dns": {
+    "preset": "AdGuard",          // your chosen provider - never asked again
+    "customV4": ["94.140.14.14"],
+    "strictDoh": false
+  },
+  "retention": {                   // stop the folders growing forever
+    "logs": 3,                     // this run plus the two the diagnostic covers
+    "backups": 1,                  // only the newest set is a real rollback target
+    "reports": 8,                  // two runs (HTML+JSON+CSV) + the power reports
+    "inventory": 3,                // drift needs the previous snapshot only
+    "days": 120, "compress": false
+  },
+  "diagnostic": {                  // the single file that -LogX sends
+    "enabled": true,
+    "keepRuns": 2,                 // how many runs the file holds
+    "logTail": 60,                 // run-log lines embedded when something failed
+    "events": true                 // include Windows error events from the run
+  },
+  "notify": {
+    "enabled": false,
+    "onlyOnProblem": true,         // stay quiet when everything is fine
+    "toast": true,
+    "eventLog": true,
+    "webhook": "",                 // Discord / Slack / Teams / any JSON endpoint
+    "email": { "to": "", "smtp": "", "port": 587, "useSsl": true, "user": "" }
+  },
+  "security": {
+    "autoFix": false,              // audit only, or apply the safe fixes too
+    "minSeverity": "Medium"
+  },
+  "update": { "checkOnRun": false, "manifestUrl": "" },
+  "lastRun": { "utc": "...", "gainBytes": 3221225472, "score": 88, "bootMs": 47300 },
+  "history": [ /* the last 36 runs, used for the trend charts */ ]
+}
+```
+
+Edit it freely. The two most useful changes are adjusting `retention`, and
+clearing `dns.preset` so that DNS is offered again.
+
+> **Upgrading from schema v3:** the retention counts were much wider (15 logs,
+> 10 backup sets) because the per-run logs were the only record kept. They are
+> not any more — the diagnostic file is — so a v3 file is migrated to the tighter
+> v4 counts on the next run. Set them back in `config.json` if you want the old
+> behaviour.
+
+**The SMTP password is deliberately never stored here.** Set a machine
+environment variable named `WO_SMTP_PASSWORD` instead; the self-test asserts that
+no password field ever appears in the configuration.
+
+---
+
+## Notifications
+
+A scheduled run happens silently as SYSTEM at 03:00 and nobody sees the result.
+Enable `notify.enabled` and the outcome goes to:
+
+- the **Windows event log** (source `DSOpt`, in Application), so monitoring
+  tools can collect it. On a machine where an older copy already registered the
+  source `WindowsOptimizer`, that one is reused if the new source cannot be
+  registered, so notifications never silently stop
+- a **desktop toast** when an interactive session exists
+- a **webhook** — the payload carries Discord, Slack/Teams and generic JSON
+  shapes at once, so it works with any common endpoint
+- **email** over SMTP
+
+With `onlyOnProblem` (the default) a notification is only sent when a step
+failed, a serious finding was raised, or postflight verification failed.
+
+---
+
+## Policy profiles
+
+A JSON file in `Profiles\` can force any individual step on or off without
+editing code:
+
+```jsonc
+{
+  "extends": "Balanced",
+  "steps": {
+    "PrivCopilot": "off",          // never disable Copilot on this machine
+    "PrivRecallData": "on",        // ...but delete the Recall archive without asking
+    "SvcWindowsSearch": "off",
+    "Priv*": "askuser"             // trailing * is a wildcard
+  },
+  "services": { "keep": ["SysMain", "WSearch"] },
+  "apps":     { "keep": ["Microsoft.WindowsMaps"] },
+  "features": { "keep": ["WindowsMediaPlayer"] }
+}
+```
+
+Two are included: `workstation.json` (a conservative daily driver) and
+`audit-only.json` (reports and never changes anything). See `Profiles\README.md`.
+
+---
+
+## Rolling back
+
+Every run creates its own folder under `Backups\<timestamp>\`:
+
+```powershell
+.\Core\DSOpt.ps1 -Rollback
+```
+
+You choose from the list of backups. The change journal is replayed in reverse:
+registry values are restored or **deleted** depending on whether they existed
+before, service start types and scheduled task states are returned to what they
+were, optional features are re-enabled, DNS settings are restored (DoH
+registrations removed, saved preference cleared) and the hosts block is removed.
+
+Backups taken by older versions that have no journal fall back to the legacy
+`.reg`/CSV restore, with a warning that it cannot delete values created from
+nothing.
+
+**What cannot be rolled back:** deleted files (temp, caches, logs — they were
+disposable), Windows.old, DISM `/ResetBase`, removed Store applications (they
+reinstall from the Store; the list is saved in
+`removed-store-packages.txt`). Quarantined installer packages are simply moved,
+so they can be moved back.
+
+For anything heavier there is the **system restore point**: `rstrui.exe`
+
+---
+
+## Testing
+
+```powershell
+.\Tests\Run-Tests.ps1
+```
+
+A dependency-free runner with 236 checks: every file parses, every module loads,
+every registered module function exists, the pure helpers behave, the policy
+engine resolves correctly, the journal records the right undo action, retention
+never deletes the current run's log, `Invoke-WONative` does not deadlock on large
+output and honours its timeout, the report generator produces valid HTML/JSON/SVG
+— and, most importantly:
+
+- **the simulation contract**: in `-DryRun`, `Assert-WOCanMutate` returns false,
+  no registry value is created, no file is deleted and no journal entry is written
+- **the crash dump exclusion**: every dump location is recognised, and the folder
+  deletion helper refuses one even when pointed at it directly
+- **the consent contract**: an `-AskUser` step does not run under `-Silent`, the
+  skip is recorded with its reason, and a policy profile can still force it on
+- **the sources stay ASCII**: PowerShell 5.1 decodes a BOM-less `.ps1` with the
+  machine's ANSI code page, so one stray accented character in a comment would
+  mean the file parses differently in Ankara than in Seattle
+- **the edition gate**: LTSC is classified from `EditionID` and not from the
+  localised caption, `EnterpriseG` is not mistaken for LTSC, IoT LTSC gets ten
+  years where plain LTSC gets five, a step aimed at an absent surface is skipped
+  *with the edition named as the reason*, an unknown surface name fails open,
+  and a policy profile can still force one through
+- **the Recall contract**: the snapshots are deleted only *after* Recall is
+  switched off, the deletion always asks first, and it is journalled as
+  irreversible rather than pretending `-Rollback` covers it
+- **profiles do not break when a step is split**: `PrivAiFeatures` became four
+  keys, and a profile written against the old name still governs all four
+
+`Tests\DSOpt.Tests.ps1` covers the core of the same ground in Pester 5 syntax
+for anyone who already has Pester 5 installed (Windows ships with 3.4, which
+cannot run it — hence the standalone runner). The standalone runner is the
+authoritative one and has the wider coverage.
+
+---
+
+## Things worth knowing
+
+- **Duration**: 15-45 minutes on the Balanced profile including DISM/SFC.
+  `-SkipHealthScan` brings it down to 3-8 minutes.
+- **The first run reclaims the most.** Later ones are much quicker and gain far
+  less — that is normal and expected.
+- **A run can end with less free space than it started with**, and usually
+  should when it created a restore point. That is what the two separate space
+  figures are for; the summary says where the difference went.
+- **The Aggressive profile** runs `/ResetBase` (installed updates can no longer
+  be removed) and can delete Windows.old. It asks before each critical step, and
+  it downgrades itself to Balanced when no restore point could be created.
+  Because it asks, `-Mode Aggressive -Silent` deliberately does **less** than an
+  interactive Aggressive run: every step that would have asked is skipped.
+- **On a laptop** the power plan, wireless adapter power management and
+  `SystemResponsiveness` are deliberately handled differently.
+- If a program stops working: `services.msc` → set the relevant service to
+  Automatic, or use `-Rollback`.
+- If a network printer disappears: mDNS/NetBIOS may have been disabled
+  (Aggressive profile) — `-Rollback`.
+- Works with PowerShell 5.1 (`Start.bat` prefers PowerShell 7 when installed).
+- Only one instance may change the machine at a time. A second one exits with
+  code 2 rather than racing the first.
+- **The log file is created only once a run commits to doing something.**
+  Opening the menu and pressing 0, or looking at the status dashboard, leaves no
+  file behind — an empty log is not a record of anything, and it would still
+  count against the retention limit and push a real log out of it.
+- **Log lines carry the full date**, not just the clock, because a run started
+  late in the evening crosses midnight.
+- **The log always contains the DEBUG stream**, including the output of every
+  external command. `-Detailed` decides whether you also watch it go past;
+  `-Quiet` silences the console and changes nothing about the file.
+- **External command output is decoded using this machine's OEM code page**
+  (read from `HKLM:\SYSTEM\CurrentControlSet\Control\Nls\CodePage\OEMCP`), not a
+  fixed one. Note that characters outside that code page are lost by the child
+  program itself before this tool ever sees the bytes — a Windows console
+  limitation that no decoder can undo.
+
+---
+
+## Deliberately not done
+
+These are left out on purpose — common "optimisations" that do harm:
+
+- **Touching crash dumps in any way** — reading, analysing or deleting them; they
+  are the only evidence a crash leaves, and that decision is yours
+- **Defragmenting an SSD** — shortens its life for no benefit
+- **Blindly disabling Prefetch/Superfetch** — measurably harmful on an HDD
+- **`autotuninglevel=disabled`** — reduces download speed
+- **`DisablePagingExecutive` on a machine with little RAM** — causes stalls
+- **Disabling the page file**
+- **Registry "cleaners"** — no measurable benefit, real risk of breakage
+- **Clearing the event logs as part of maintenance** — no performance benefit at
+  all, and it destroys the crash and hardware history every later diagnosis
+  depends on. Available only as the explicit `-ClearEventLogs`
+- **Assuming consent in `-Silent` mode** — a step that needs a human decision is
+  skipped when there is no human, not taken as agreed
+- **Disabling Microsoft Defender, or adding exclusions to it** — the tool audits
+  exclusions rather than creating them
+- **Blocking telemetry with firewall rules** — causes silent breakage
+- **Deleting the `WinSxS` folder by hand**
+- **Changing DNS without asking** — if you have already made a choice, it is left alone
+- **Making strict DoH the default** — one hiccup and you are offline; the default
+  is "prefer encrypted, fall back if necessary"
+- **Disabling IPv6** — Microsoft does not support it, and a *partial* disable is
+  worse than either extreme, because Windows still tries IPv6 first and waits for
+  the timeout
+- **Turning off UAC, or auto-enabling RDP** — both are audited and reported,
+  never changed silently
