@@ -438,22 +438,29 @@ function Test-WOProxySettings {
     #>
     $found = $false
 
-    # Per-user (WinINET)
-    foreach ($hive in @('HKCU:')) {
+    # Per-user (WinINET), in every loaded hive.
+    #
+    # A proxy is a per-user setting and this tool runs elevated, so HKCU is the
+    # administrator's hive - almost never the hive of the person whose traffic is
+    # being redirected. Checking only HKCU is checking the one account a proxy
+    # planted by malware is least likely to be in.
+    foreach ($hive in (Get-WOUserHiveRoots)) {
+        $who = if ($hive -eq 'HKCU:') { 'this user' } else { Split-Path $hive -Leaf }
         $key = "$hive\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings"
+        if (-not (Test-Path -LiteralPath $key)) { continue }
         $p = Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue
         if ($p -and $p.ProxyEnable -eq 1 -and $p.ProxyServer) {
             $found = $true
-            Write-WOLog ("User proxy configured: {0}" -f $p.ProxyServer) -Level WARN -Indent 1
+            Write-WOLog ("User proxy configured [{0}]: {1}" -f $who, $p.ProxyServer) -Level WARN -Indent 1
             Add-WOFinding -Title 'A system proxy is configured' -Severity 'Medium' -Category 'Network' `
-                          -Detail "ProxyServer = $($p.ProxyServer)" `
+                          -Detail "ProxyServer = $($p.ProxyServer)  (hive: $who)" `
                           -Remedy 'If you did not set this up, remove it: Settings > Network & internet > Proxy.'
         }
         if ($p -and $p.AutoConfigURL) {
             $found = $true
-            Write-WOLog ("Automatic proxy configuration (PAC) URL: {0}" -f $p.AutoConfigURL) -Level WARN -Indent 1
+            Write-WOLog ("Automatic proxy configuration (PAC) URL [{0}]: {1}" -f $who, $p.AutoConfigURL) -Level WARN -Indent 1
             Add-WOFinding -Title 'An automatic proxy configuration (PAC) URL is set' -Severity 'High' -Category 'Network' `
-                          -Detail $p.AutoConfigURL `
+                          -Detail ("{0}  (hive: {1})" -f $p.AutoConfigURL, $who) `
                           -Remedy 'A PAC file can silently redirect any site. Remove AutoConfigURL if you did not configure it.'
         }
     }

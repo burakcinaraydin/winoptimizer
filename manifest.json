@@ -1,118 +1,118 @@
 ﻿{
     "version":  "2.1.0",
-    "generatedUtc":  "2026-08-06T20:08:30.7230417Z",
+    "generatedUtc":  "2026-08-08T08:54:50.3631009Z",
     "files":  [
                   {
                       "path":  "Core\\DSOpt.ps1",
-                      "sha256":  "57601081CAE54E2E3BB3DB97EF231979476D3391AA9FDF77A1D320F19A1C8760"
+                      "sha256":  "3079193CF6BE3BAA639CB6D98700B1A7E26C82D8BFBC5C7ED800D67AB98D3FBE"
                   },
                   {
                       "path":  "Modules\\00-Core.ps1",
-                      "sha256":  "65A6A634C9D20821D4D7D51893905D152B9DF073FCDCE7087BB1421414ABBD6F"
+                      "sha256":  "CEFBB859C86A685CDF386F5A91D38901A6892584563740A97DF5E6B0A20F0B4C"
                   },
                   {
                       "path":  "Modules\\01-Platform.ps1",
-                      "sha256":  "727B4D7FDB3435D639E4513542DB9568031D6CC70E9E2F4F3DDC310516EB54AF"
+                      "sha256":  "5096E8231BF2F5FFB5786374C075B9E21F83F8A56F94B9C0CE48F0F8111D67A5"
                   },
                   {
                       "path":  "Modules\\02-Journal.ps1",
-                      "sha256":  "93E30B4D0BE5C9BBAF17B52C595FCBF57408B7C79410F7531C5658706CCD6F0F"
+                      "sha256":  "0094DF6A91AFAFAA858F9A2637074C96C861F06CEC9DD665221FF0DE0165EEB0"
                   },
                   {
                       "path":  "Modules\\03-Diagnostic.ps1",
-                      "sha256":  "59D45BB19C30720A8B0574496AACAF3F0FC829C4925C363DB79FC7221C385E7D"
+                      "sha256":  "A64EFA1F8C37AF8AA89DA72CAC77972D16E96E211F4FD8DD380B776F0F8DCCA5"
                   },
                   {
                       "path":  "Modules\\05-Config.ps1",
-                      "sha256":  "8BD397340B537FFF393E394F5C0D73825F26DCD5154B211C2F8E6CDE43E2144E"
+                      "sha256":  "D2D155C63142C8DC9FC3FBBD86ACC5815D0F67E63C8F777AB282F636CF026AD6"
                   },
                   {
                       "path":  "Modules\\08-Preflight.ps1",
-                      "sha256":  "AAFB2B18392BFA930A09C9571EE9F53F860ABCE2326FAAA72891AB12950B9749"
+                      "sha256":  "1A6F7079CC2741602BED8B0C984A15AF28423651A350462259DA4D9B267C8F02"
                   },
                   {
                       "path":  "Modules\\10-Safety.ps1",
-                      "sha256":  "F4DCB40B15F33343FF3E5EAA8223155B589D1B7E1CFC8E30B354E07197C790FB"
+                      "sha256":  "7BE34391D91D3E607CF51BF2E505C74C1A332595A133F5EE920010E43B697278"
                   },
                   {
                       "path":  "Modules\\15-Inventory.ps1",
-                      "sha256":  "E1ABF5B39FC56BA76BBEBFA35AB6E60CDDE58FEB8E389B7C25A32D5DD94C67E5"
+                      "sha256":  "601F35275295E59C899D7D861FA304174C7EBBC6D25733C84F151D6AD5894118"
                   },
                   {
                       "path":  "Modules\\20-Cleanup.ps1",
-                      "sha256":  "E8D6A437FB202368FB11C911EC77AE8BE2003AECE64F260F4AA9AAB02C90A8FE"
+                      "sha256":  "7E142E61959ACAA498BC20F1C9321C92FCF4B23F0D962EF0DC98E7EE45999FF6"
                   },
                   {
                       "path":  "Modules\\25-Space.ps1",
-                      "sha256":  "E09A7FBC5C939B6B9603A7A1484464672834722CA0A6B9951D2E73B7C40304D3"
+                      "sha256":  "4ADFAF6A21A1DA6E4DAE8D1AF4DC689D43AE04CE050C46E36150CAE553816A4D"
                   },
                   {
                       "path":  "Modules\\30-Disk.ps1",
-                      "sha256":  "7E3E9AF672685AF345E88F9891F155344E0B25EC0951BCFECB4AD2CD976501B3"
+                      "sha256":  "6DABB5C8CE80A18220171CCE5B5480DBA59629ACF310EA74EC5495ED7A688290"
                   },
                   {
                       "path":  "Modules\\35-Drivers.ps1",
-                      "sha256":  "9373441FEE2ED88656AC6D1A55F7BBA969729D4DAA85A5E6E7A0A14B9DE08A76"
+                      "sha256":  "AB43AB408A4E085214FFC94B2E9F261A45B38EDFA1F98DC7FB8F722011828A9B"
                   },
                   {
                       "path":  "Modules\\40-Health.ps1",
-                      "sha256":  "63F11CDA3653B513669220703B5C2C7DC08C1DB536D061763BDF695D3F6FF8C0"
+                      "sha256":  "C180FF86D319E2382CFA47BF8DF38A056B5582B5C31313429354CEAD20954A39"
                   },
                   {
                       "path":  "Modules\\42-Stability.ps1",
-                      "sha256":  "F06B48494B78427E65824E7E94BFD716D3E4E3DC1BEE95019889F61A2E35C670"
+                      "sha256":  "E8E6CFD86833AC2F8100AD24C50D251AC8AEA457882247C709CAA895FDA3CCB1"
                   },
                   {
                       "path":  "Modules\\45-Security.ps1",
-                      "sha256":  "172A08BFB66F3DCB06D35CD3C210DA58C1F5AF7794E2D47B4003689DBFDEB06A"
+                      "sha256":  "40888B9B440D42406F1453BE748F329BCA60BF947D7EAAC7B2B5935B7CC81F8F"
                   },
                   {
                       "path":  "Modules\\50-Privacy.ps1",
-                      "sha256":  "1EE8E103D482AA84DE07C0326F998DBB15C2624ABBF0197A1FE2090F209182D8"
+                      "sha256":  "F1953DEEBF0AEFCCA86D988218FECC338C8611751C3336DE376B1D757878C7C0"
                   },
                   {
                       "path":  "Modules\\60-Services.ps1",
-                      "sha256":  "2078BE8CFA9B23B7041767AE9083D833D4B06CE3686358073BC41018B921E521"
+                      "sha256":  "D9C8597B3476E30BF253919A79E8835B2C39DB8ED2B057D09D374895D23EA824"
                   },
                   {
                       "path":  "Modules\\70-Network.ps1",
-                      "sha256":  "90667314ED1A37BD237CBE29161DE2B90BD6919F3885FD69C74D8AB42D8E1209"
+                      "sha256":  "87DEB2645597DC1974A97FDBC1C7C8C6DEB7F768F4C5CF4B26669665790262E6"
                   },
                   {
                       "path":  "Modules\\75-Dns.ps1",
-                      "sha256":  "7E41BD75B00D9447D21140792BB6009155621AE4B1321218DCA6AF602CE09A49"
+                      "sha256":  "97FB6790EE5B0F71F7946CE4C14536C9EB2A8A12E2CADF32C92814ED4F1B62CD"
                   },
                   {
                       "path":  "Modules\\80-Performance.ps1",
-                      "sha256":  "EE8AABAFA851AD8194710355C43C0F8B93300ABD8B8E621360ED6A4F8365C2FF"
+                      "sha256":  "EFD4E82D8E9C07625CDC03CE774F0FE4CB092ABCD53802BF2F52C5FABEB9F7DB"
                   },
                   {
                       "path":  "Modules\\82-BootPerf.ps1",
-                      "sha256":  "FC1DF34E77AF8DB1D906B14E653F2C6100096B1E077C5B5E4E5DC36B6A12D219"
+                      "sha256":  "3249103372197CB0A531906F0052ADEE98B8F6ABDB2794E7E86820BB9059ACD1"
                   },
                   {
                       "path":  "Modules\\85-Apps.ps1",
-                      "sha256":  "B346763F6F51D224BD907ED29C1685BC41B21374D2A36ABF132C9FA9B182C1E0"
+                      "sha256":  "27ACAE214C99E77CE2E2E6F2A34300D0CBF2147AC6E8098A86F723B87EE590F7"
                   },
                   {
                       "path":  "Modules\\87-Features.ps1",
-                      "sha256":  "C59A5BCBB7CA715E44CBC86205C107CD2EFD0E2D28B1DC6EFB953125855AA0EB"
+                      "sha256":  "3BD179AC790B4F7C77FF288E0FCFE127A8353952EE10F618849D09C5664EC9D8"
                   },
                   {
                       "path":  "Modules\\88-Postflight.ps1",
-                      "sha256":  "30B2B5C7B4247E482D3E3DD4AA6A76F27114FA1BC8D948ACDB32372DEB864DB3"
+                      "sha256":  "6FE1C4E0C8B2BF4255B53F74BA9BEEAC9AD162779A656F535744F88743B64D21"
                   },
                   {
                       "path":  "Modules\\90-Report.ps1",
-                      "sha256":  "9FA6739FBA206FB20CC45C9B6102BAF2E751AECD31CFB623AA91B9BC95886548"
+                      "sha256":  "557C7435BBF4791249667C3BAC602285B64B1012C747C50C44A87CC8CBC1CF5A"
                   },
                   {
                       "path":  "Modules\\92-Notify.ps1",
-                      "sha256":  "D4F809DE2A0E04C98BF4995D6EFA337B4EBB61605939DE2CE5DE481EAA24DEB0"
+                      "sha256":  "AA358F5F7EAC8159699F67A9B6013AD7F4705153C1D68CA8DC8F4597FFD2DB6C"
                   },
                   {
                       "path":  "Modules\\95-Status.ps1",
-                      "sha256":  "578984F3F0E822ADC928CD42738FD4D90FF830937025B32AF787C0B298E68F98"
+                      "sha256":  "1D162E152FFCF3A61C75210B829C612874CD68DE6DF7BFDE0F712462E4FD96DF"
                   }
               ]
 }

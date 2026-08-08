@@ -345,12 +345,11 @@ function Get-WOAiSurface {
     $plat = Get-WOPlatform
 
     # --- Appx presence -------------------------------------------------------
-    # One enumeration, several answers. -AllUsers needs elevation and throws in
-    # some locked-down contexts, so it degrades to the current user rather than
-    # failing the whole probe.
-    $packages = @()
-    try   { $packages = @(Get-AppxPackage -AllUsers -ErrorAction Stop | Select-Object -ExpandProperty Name) }
-    catch { try { $packages = @(Get-AppxPackage -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) } catch { } }
+    # One enumeration, several answers - and the same one the inventory and the
+    # application summary use, rather than three separate multi-second walks.
+    # Get-WOAppxPackages prefers -AllUsers and degrades to the current user when
+    # that is refused.
+    $packages = @(Get-WOAppxPackages | Select-Object -ExpandProperty Name)
 
     $hasStore    = [bool](@($packages | Where-Object { $_ -like 'Microsoft.WindowsStore*' }).Count)
     $hasWidgets  = [bool](@($packages | Where-Object { $_ -like 'MicrosoftWindows.Client.WebExperience*' }).Count)

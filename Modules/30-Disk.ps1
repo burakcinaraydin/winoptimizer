@@ -285,6 +285,25 @@ function Optimize-WOVolume {
                 Write-WOLog ("{0}: {1}% fragmented, below the {2}% threshold - nothing to do." -f $letter, $frag, $Script:WODefragThreshold) -Level INFO -Indent 1
                 break
             }
+            if ($null -eq $frag) {
+                # Both fragmentation probes read a percentage out of English text,
+                # and both Optimize-Volume and defrag.exe write that text in the
+                # display language of the installed Windows. On a non-English
+                # machine neither matches, and the condition above - which only
+                # fires when a number was actually parsed - then fell through to
+                # an unconditional defragment: hours of disk work on every run,
+                # on a drive that may not need it at all.
+                #
+                # Not knowing how fragmented a volume is, is not a reason to
+                # defragment it. Aggressive still may, on the basis that the
+                # operator asked for maximum effort.
+                if (-not (Test-WOProfileAllows 'Aggressive')) {
+                    Write-WOLog ("{0}: fragmentation could not be measured, so it is not defragmented. Use -Mode Aggressive to defragment regardless." -f $letter) -Level SKIP -Indent 1
+                    Add-WOTip "$letter`: fragmentation could not be read from this machine's defrag output, so the drive was left alone. Check it by hand with: defrag $letter`: /A"
+                    break
+                }
+                Write-WOLog ("{0}: fragmentation unknown; the Aggressive profile defragments anyway." -f $letter) -Level WARN -Indent 1
+            }
 
             Write-WOLog ("{0}: HDD - defragmenting, this can take a while..." -f $letter) -Level INFO -Indent 1
             Optimize-Volume -DriveLetter $letter -Defrag -Verbose:$false -ErrorAction Stop

@@ -551,14 +551,19 @@ function Clear-WOEventLogs {
 
     if (-not (Assert-WOCanMutate ("clear {0} event logs" -f @($logs).Count))) { return }
 
+    # Count only the logs that were actually cleared. Many of them - Security
+    # chief among them - refuse to clear even elevated, and adding their size to
+    # the total reported reclaimed space that was never reclaimed.
     $cleared = 0
     $freed = 0
     foreach ($l in $logs) {
-        $freed += [double]$l.FileSize
         try {
             [System.Diagnostics.Eventing.Reader.EventLogSession]::GlobalSession.ClearLog($l.LogName)
             $cleared++
-        } catch { }
+            $freed += [double]$l.FileSize
+        } catch {
+            Write-WOLog ("could not clear: {0}" -f $l.LogName) -Level DEBUG -Indent 1
+        }
     }
     $Global:WO.Freed += $freed
     Write-WOLog ("{0} event logs cleared (~{1})" -f $cleared, (Format-WOBytes $freed)) -Level INFO -Indent 1

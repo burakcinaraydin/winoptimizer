@@ -151,11 +151,16 @@ function Invoke-WOApps {
 # ---------------------------------------------------------------------------
 
 function Show-WOInstalledSummary {
+    # Every loaded user hive, not just HKCU: elevated, HKCU is the
+    # administrator's, so per-user installs belonging to the actual user were
+    # missing from the count and from the "largest programs" list.
     $paths = @(
         'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
-        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
-        'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
+        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
     )
+    foreach ($root in (Get-WOUserHiveRoots)) {
+        $paths += "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*"
+    }
     $apps = @()
     foreach ($p in $paths) {
         $apps += Get-ItemProperty $p -ErrorAction SilentlyContinue |
@@ -165,7 +170,7 @@ function Show-WOInstalledSummary {
 
     Write-WOLog ("{0} desktop programs installed." -f $apps.Count) -Level INFO -Indent 1
 
-    $uwp = @(Get-AppxPackage -ErrorAction SilentlyContinue)
+    $uwp = @(Get-WOAppxPackages)
     Write-WOLog ("{0} Store (UWP) packages installed." -f $uwp.Count) -Level INFO -Indent 1
 
     $big = $apps | Where-Object { $_.EstimatedSize -gt 0 } |

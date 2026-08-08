@@ -51,12 +51,19 @@ function Invoke-WOInventory {
 function New-WOInventorySnapshot {
 
     # --- Installed desktop programs ----------------------------------------
+    # Per-user installs are read from every loaded hive, not just HKCU. Under
+    # elevation HKCU belongs to the administrator, and a program installed "for
+    # me only" by the actual user - which is how most bundled and unwanted
+    # software arrives - lives in their hive instead. Missing it here means
+    # drift detection never reports it as a new program either.
     $programs = @()
     $paths = @(
         'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
-        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
-        'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
+        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
     )
+    foreach ($root in (Get-WOUserHiveRoots)) {
+        $paths += "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*"
+    }
     foreach ($p in $paths) {
         Get-ItemProperty $p -ErrorAction SilentlyContinue |
             Where-Object { $_.DisplayName -and -not $_.SystemComponent } |
@@ -72,10 +79,12 @@ function New-WOInventorySnapshot {
     $programs = @($programs | Sort-Object { $_.name } -Unique)
 
     # --- Store packages ----------------------------------------------------
+    # Every user's packages, not just the elevated administrator's - otherwise
+    # a package appearing in the real user's profile never shows up as drift.
     $storeApps = @()
     try {
-        Get-AppxPackage -ErrorAction SilentlyContinue | ForEach-Object {
-            $storeApps += [ordered]@{ name = [string]$_.Name; version = [string]$_.Version }
+        foreach ($pkg in (Get-WOAppxPackages)) {
+            $storeApps += [ordered]@{ name = [string]$pkg.Name; version = [string]$pkg.Version }
         }
     } catch { }
 

@@ -413,15 +413,20 @@ function Show-WOStartupImpact {
         Add-WOTip "There are $($items.Count) startup entries. Task Manager > Startup lets you disable the ones you do not need."
     }
 
-    # Windows' own record of which entries the user already turned off
+    # Windows' own record of which entries the user already turned off, read
+    # from every loaded hive. Under elevation HKCU is the administrator's, and
+    # the entries someone disabled in Task Manager are in their own hive.
     try {
-        $key = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
-        if (Test-Path $key) {
+        $disabledCount = 0
+        foreach ($root in (Get-WOUserHiveRoots)) {
+            $key = "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+            if (-not (Test-Path -LiteralPath $key)) { continue }
             $p = Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue
-            $disabled = @($p.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' -and $_.Value -is [byte[]] -and $_.Value[0] -ne 2 })
-            if ($disabled.Count) {
-                Write-WOLog ("{0} startup entries are already disabled by the user." -f $disabled.Count) -Level INFO -Indent 1
-            }
+            if (-not $p) { continue }
+            $disabledCount += @($p.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' -and $_.Value -is [byte[]] -and $_.Value[0] -ne 2 }).Count
+        }
+        if ($disabledCount) {
+            Write-WOLog ("{0} startup entries are already disabled by the user." -f $disabledCount) -Level INFO -Indent 1
         }
     } catch { }
 }

@@ -1338,6 +1338,247 @@ try {
         ($src -match "Key 'NetMtu'[^\r\n]*Requires 'Network'")
     }
 
+    # -----------------------------------------------------------------------
+    TestGroup 'Driver package ranking does not depend on the machine culture'
+
+    Check 'a US-format driver date parses under a dd/MM culture' {
+        # pnputil writes 06/21/2006 - month 6, day 21. [datetime]::Parse reads it
+        # with the current culture and throws on any dd/MM one, which is what
+        # used to flatten every sort key in a group to DateTime.MinValue.
+        $original = [Threading.Thread]::CurrentThread.CurrentCulture
+        try {
+            [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo('tr-TR')
+            (ConvertFrom-WODriverVersion -Version '06/21/2006 10.0.26100.1').Date -eq ([datetime]'2006-06-21')
+        } finally {
+            [Threading.Thread]::CurrentThread.CurrentCulture = $original
+        }
+    }
+
+    Check 'the newest package is the one kept under a dd/MM culture' {
+        # The whole point: 'remove all but the first' must not remove the driver
+        # package that is currently bound to the device.
+        $original = [Threading.Thread]::CurrentThread.CurrentCulture
+        try {
+            [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo('tr-TR')
+            $pkgs = @(
+                [pscustomobject]@{ Inf = 'oem1.inf'; Provider = 'ACME'; Class = 'Net'; Version = '03/04/2021 1.0.0.0' }
+                [pscustomobject]@{ Inf = 'oem2.inf'; Provider = 'ACME'; Class = 'Net'; Version = '11/30/2024 3.2.1.0' }
+                [pscustomobject]@{ Inf = 'oem3.inf'; Provider = 'ACME'; Class = 'Net'; Version = '07/09/2023 2.0.0.0' }
+            )
+            $sorted = $pkgs | Sort-Object -Property `
+                @{ Expression = { (ConvertFrom-WODriverVersion -Version $_.Version).Date    }; Descending = $true }, `
+                @{ Expression = { (ConvertFrom-WODriverVersion -Version $_.Version).Ordinal }; Descending = $true }
+            $sorted[0].Inf -eq 'oem2.inf'
+        } finally {
+            [Threading.Thread]::CurrentThread.CurrentCulture = $original
+        }
+    }
+
+    Check 'the version number breaks a tie on a shared placeholder date' {
+        # Intel dates its entire chipset set 07/18/1968. Without the version
+        # number those packages cannot be ranked against each other at all.
+        $a = ConvertFrom-WODriverVersion -Version '07/18/1968 10.1.36.7'
+        $b = ConvertFrom-WODriverVersion -Version '07/18/1968 10.1.40.1'
+        ($a.Date -eq $b.Date) -and ($b.Ordinal -gt $a.Ordinal)
+    }
+
+    Check 'only the same INF counts as a superseded copy' {
+        # Provider + class is not driver identity. Two different Intel system
+        # drivers for two different devices share both, and grouping on them
+        # ranked them against each other and deleted all but one.
+        $pkgs = @(
+            [pscustomobject]@{ Inf = 'oem1.inf'; OriginalName = 'chipset.inf'; Provider = 'INTEL'; Class = 'System'; Version = '01/01/2024 1.0.0.0' }
+            [pscustomobject]@{ Inf = 'oem2.inf'; OriginalName = 'chipset.inf'; Provider = 'INTEL'; Class = 'System'; Version = '01/01/2020 0.9.0.0' }
+            [pscustomobject]@{ Inf = 'oem3.inf'; OriginalName = 'heci.inf';    Provider = 'INTEL'; Class = 'System'; Version = '05/05/2023 11.7.0.1' }
+        )
+        $groups = @($pkgs | Where-Object { Get-WODriverIdentity -Package $_ } |
+                    Group-Object { Get-WODriverIdentity -Package $_ } |
+                    Where-Object { $_.Count -gt 1 })
+        # exactly one group (the two chipset.inf copies); heci.inf is untouched
+        ($groups.Count -eq 1) -and ($groups[0].Name -eq 'chipset.inf') -and ($groups[0].Count -eq 2)
+    }
+
+    Check 'a package with no identifiable INF is never pruned' {
+        $pkgs = @(
+            [pscustomobject]@{ Inf = 'oem1.inf'; OriginalName = ''; Provider = 'ACME'; Class = 'Net'; Version = '01/01/2024 1.0.0.0' }
+            [pscustomobject]@{ Inf = 'oem2.inf'; OriginalName = ''; Provider = 'ACME'; Class = 'Net'; Version = '01/01/2020 0.9.0.0' }
+        )
+        @($pkgs | Where-Object { Get-WODriverIdentity -Package $_ }).Count -eq 0
+    }
+
+    Check 'the original INF name is parsed out of the pnputil listing' {
+        $sample = @'
+Microsoft PnP Utility
+
+Published Name:     oem39.inf
+Original Name:      alderlakepch-psystem.inf
+Provider Name:      INTEL
+Class Name:         System
+Driver Version:     07/18/1968 10.1.36.7
+
+Published Name:     oem90.inf
+Original Name:      appleusb.inf
+Provider Name:      Apple, Inc.
+Class Name:         USBDevice
+Driver Version:     06/14/2023 538.0.0.0
+'@
+        $pk = ConvertFrom-WOPnpUtil -Text $sample
+        ($pk.Count -eq 2) -and
+        ($pk[0].OriginalName -eq 'alderlakepch-psystem.inf') -and ($pk[0].Provider -eq 'INTEL') -and
+        ($pk[1].OriginalName -eq 'appleusb.inf') -and ($pk[1].Provider -eq 'Apple, Inc.')
+    }
+
+    Check 'an unreadable version sorts last, never first' {
+        # Safe direction: an unrankable package becomes a removal candidate; it
+        # must never end up being the single package that is kept.
+        $bad  = ConvertFrom-WODriverVersion -Version 'not a version at all'
+        $good = ConvertFrom-WODriverVersion -Version '01/02/2020 1.0.0.0'
+        ($bad.Date -lt $good.Date) -and ($bad.Ordinal -eq 0)
+    }
+
+    # -----------------------------------------------------------------------
+    TestGroup 'External command output keeps the order the command wrote it in'
+
+    Check 'a few hundred numbered lines come back in sequence' {
+        # The previous implementation collected output through
+        # Register-ObjectEvent -Action, which dispatches handlers onto the
+        # thread pool: all the lines arrived, hundreds of them in the wrong
+        # place. Single-line matches never noticed; anything reading a
+        # multi-line record - the driver store listing above - silently
+        # attributed fields to the wrong package.
+        $r = Invoke-WONative -FilePath 'cmd.exe' -Arguments @('/c', 'for /L %i in (1,1,300) do @echo LINE_%i')
+        $lines = @($r.Output -split "`r?`n" | Where-Object { $_ -match '^LINE_' })
+        if ($lines.Count -ne 300) { return $false }
+        for ($i = 0; $i -lt 300; $i++) {
+            if ($lines[$i].Trim() -ne ("LINE_" + ($i + 1))) { return $false }
+        }
+        $true
+    }
+
+    Check 'output is read with ReadToEndAsync, not event callbacks' {
+        $src = Get-Content -LiteralPath (Join-Path $moduleDir '00-Core.ps1') -Raw
+        $body = [regex]::Match($src, '(?s)function Invoke-WONative \{.*?\n\}').Value
+        # The help block explains why the callback approach was abandoned, so it
+        # names it. Strip the prose and check the code that actually runs.
+        $code = [regex]::Replace($body, '(?s)<#.*?#>', '')
+        ($code -match 'ReadToEndAsync') -and ($code -notmatch 'Register-ObjectEvent')
+    }
+
+    Check 'both streams are started before either is waited on' {
+        # This is the whole deadlock-avoidance argument: if stdout is drained to
+        # EOF before stderr is touched, the child blocks the moment it fills the
+        # stderr pipe buffer. DISM, pnputil and winget all do.
+        $src = Get-Content -LiteralPath (Join-Path $moduleDir '00-Core.ps1') -Raw
+        $body = [regex]::Match($src, '(?s)function Invoke-WONative \{.*?\n\}').Value
+        $outAt  = $body.IndexOf('$outTask = ')
+        $errAt  = $body.IndexOf('$errTask = ')
+        $waitAt = $body.IndexOf('WaitForExit')
+        ($outAt -gt 0) -and ($errAt -gt $outAt) -and ($waitAt -gt $errAt)
+    }
+
+    # -----------------------------------------------------------------------
+    TestGroup 'Per-user state is read from every hive, not the elevated HKCU'
+
+    Check 'no module reads Run or Uninstall from HKCU alone' {
+        # Elevated, HKCU is the administrator's hive. Anything per-user read
+        # only from there describes the wrong account.
+        $offenders = @()
+        foreach ($f in (Get-ChildItem -Path (Join-Path $moduleDir '*.ps1'))) {
+            $src = Get-Content -LiteralPath $f.FullName -Raw
+            if ($src -match 'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\(Run|Uninstall)') {
+                $offenders += $f.Name
+            }
+        }
+        if ($offenders.Count) { Write-Host ("      still HKCU-only: " + ($offenders -join ', ')) -ForegroundColor DarkRed }
+        $offenders.Count -eq 0
+    }
+
+    Check 'startup entries are collected from every loaded hive' {
+        $src = Get-Content -LiteralPath (Join-Path $moduleDir '10-Safety.ps1') -Raw
+        $src -match 'Get-WOUserHiveRoots'
+    }
+
+    Check 'startup folders are collected from every profile' {
+        # %APPDATA% is the elevated administrator's roaming folder, so a shortcut
+        # dropped into the real user's Startup folder was invisible to drift.
+        $src = Get-Content -LiteralPath (Join-Path $moduleDir '10-Safety.ps1') -Raw
+        ($src -match 'Get-WOAllUserProfilePaths') -and ($src -notmatch '\$env:APPDATA')
+    }
+
+    Check 'the proxy check looks in every loaded hive' {
+        $src = Get-Content -LiteralPath (Join-Path $moduleDir '70-Network.ps1') -Raw
+        $src -match 'foreach \(\$hive in \(Get-WOUserHiveRoots\)\)'
+    }
+
+    # -----------------------------------------------------------------------
+    TestGroup 'Verdicts are not read out of localised command output'
+
+    Check 'WinRE state comes from ReAgent.xml before reagentc text' {
+        # Same trap the DISM verdict already avoids: reagentc prints
+        # 'Windows RE status: Enabled' in the display language of the install,
+        # so the English match failed on every non-English machine and the tool
+        # reported the recovery environment as disabled when it was not.
+        $src = Get-Content -LiteralPath (Join-Path $moduleDir '40-Health.ps1') -Raw
+        $xmlAt  = $src.IndexOf('ReAgent.xml')
+        $textAt = $src.IndexOf('Windows RE status:')
+        ($xmlAt -gt 0) -and ($textAt -gt $xmlAt) -and ($src -match 'InstallState')
+    }
+
+    Check 'an HDD is not defragmented when fragmentation could not be measured' {
+        # Both fragmentation probes parse a percentage out of English text. Not
+        # knowing how fragmented a volume is, is not a reason to defragment it.
+        $src = Get-Content -LiteralPath (Join-Path $moduleDir '30-Disk.ps1') -Raw
+        ($src -match '\$null -eq \$frag') -and
+        ($src -match "fragmentation could not be measured")
+    }
+
+    # -----------------------------------------------------------------------
+    TestGroup 'Clean-up reports only the space it actually reclaimed'
+
+    Check 'excluded items are neither deleted nor counted' {
+        $Global:WO.DryRun = $false
+        $dir = Join-Path $tempRoot 'accounting'
+        $null = New-Item -ItemType Directory -Path $dir -Force
+        Set-Content -LiteralPath (Join-Path $dir 'gone.bin') -Value ('x' * 4096) -Force
+        Set-Content -LiteralPath (Join-Path $dir 'keep.bin') -Value ('y' * 4096) -Force
+
+        $before = $Global:WO.Freed
+        $freed  = Remove-WOPathContent -Path $dir -Label 'accounting test' -ExcludeName @('keep.bin')
+
+        (Test-Path -LiteralPath (Join-Path $dir 'keep.bin')) -and
+        (-not (Test-Path -LiteralPath (Join-Path $dir 'gone.bin'))) -and
+        ($freed -gt 0) -and ($freed -lt 6000) -and
+        (($Global:WO.Freed - $before) -eq $freed)
+    }
+
+    Check 'items newer than the age cutoff are left alone and uncounted' {
+        $Global:WO.DryRun = $false
+        $dir = Join-Path $tempRoot 'accounting-age'
+        $null = New-Item -ItemType Directory -Path $dir -Force
+        Set-Content -LiteralPath (Join-Path $dir 'fresh.bin') -Value ('z' * 4096) -Force
+
+        $freed = Remove-WOPathContent -Path $dir -Label 'age test' -OlderThanDays 30
+
+        (Test-Path -LiteralPath (Join-Path $dir 'fresh.bin')) -and ($freed -eq 0)
+    }
+
+    Check 'the folder is walked once, not once before and once after' {
+        # The old implementation sized the whole tree twice and subtracted. On a
+        # browser cache that is two full recursive enumerations per path.
+        $src = Get-Content -LiteralPath (Join-Path $moduleDir '00-Core.ps1') -Raw
+        $body = [regex]::Match($src, '(?s)function Remove-WOPathContent \{.*?\n\}').Value
+        ([regex]::Matches($body, 'Get-WOFolderSize')).Count -le 2
+    }
+
+    Check 'cleared event logs are counted, failed ones are not' {
+        $src = Get-Content -LiteralPath (Join-Path $moduleDir '20-Cleanup.ps1') -Raw
+        $body = [regex]::Match($src, '(?s)function Clear-WOEventLogs \{.*?\n\}').Value
+        # the size must be added after the clear succeeds, i.e. inside the try
+        $clearAt = $body.IndexOf('ClearLog')
+        $addAt   = $body.IndexOf('$freed += ')
+        ($clearAt -gt 0) -and ($addAt -gt $clearAt)
+    }
+
 } finally {
     # -----------------------------------------------------------------------
     if (Test-Path $testKey) { Remove-Item $testKey -Recurse -Force -ErrorAction SilentlyContinue }

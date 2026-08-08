@@ -183,12 +183,108 @@ function ConvertFrom-WOPnpUtil {
     foreach ($b in $blocks) {
         if ($b -notmatch 'Published Name\s*:\s*(oem\d+\.inf)') { continue }
         $inf  = $Matches[1]
+        $orig = if ($b -match 'Original Name\s*:\s*(.+)')  { $Matches[1].Trim() } else { '' }
         $cls  = if ($b -match 'Class Name\s*:\s*(.+)')     { $Matches[1].Trim() } else { '' }
         $prov = if ($b -match 'Provider Name\s*:\s*(.+)')  { $Matches[1].Trim() } else { '' }
         $ver  = if ($b -match 'Driver Version\s*:\s*(.+)') { $Matches[1].Trim() } else { '' }
-        $packages += [pscustomobject]@{ Inf = $inf; Class = $cls; Provider = $prov; Version = $ver }
+        $packages += [pscustomobject]@{ Inf = $inf; OriginalName = $orig; Class = $cls; Provider = $prov; Version = $ver }
     }
     return $packages
+}
+
+function Get-WODriverIdentity {
+    <#
+        What makes two driver store packages VERSIONS OF EACH OTHER rather than
+        two unrelated drivers.
+
+        The answer is the original INF name. 'alderlakepch-psystem.inf' at
+        10.1.36.7 and the same file at 10.1.49.10 are the old and new copies of
+        one driver, and pruning the older one is exactly the point of this step.
+
+        Provider + class - which is what this used to group on - is NOT that.
+        On this development machine 'INTEL|System' collects six packages whose
+        version numbers are 2.2.10000.20, 11.7.0.1017, 2407.6.1.0, 10.1.49.10
+        and 10.1.36.7: five different Intel system drivers for five different
+        devices, which the step would have ranked against each other and deleted
+        all but one of. pnputil refuses to delete a package that is bound to a
+        present device, which is the only reason that was survivable - but a
+        driver for hardware that is merely unplugged at the time (a dock, an
+        external capture card, a printer) has no such protection.
+
+        A package whose original name cannot be read returns an empty identity,
+        and the caller treats that as "not identifiable, do not prune".
+    #>
+    param($Package)
+    if (-not $Package -or -not $Package.OriginalName) { return '' }
+    return $Package.OriginalName.Trim().ToLowerInvariant()
+}
+
+function ConvertFrom-WODriverVersion {
+    <#
+        Splits a pnputil "Driver Version" field - '06/14/2023 538.0.0.0' - into a
+        date and a comparable numeric ordinal, so that superseded packages can be
+        ranked without either half being guessed at.
+
+        THIS MUST NOT USE [datetime]::Parse.
+        pnputil writes that date in US month/day/year order. [datetime]::Parse
+        reads it with the CURRENT CULTURE, and on any dd/MM culture - Turkish,
+        German, French, most of the world - '06/21/2006' is month 21 and throws.
+        The old code caught that and substituted DateTime.MinValue, so on those
+        machines EVERY package in a group got the same sort key, Sort-Object
+        returned them in an arbitrary order, and 'delete all but the first' then
+        deleted whichever ones happened to sort late - potentially including the
+        newest, i.e. the driver package currently bound to the device.
+
+        The version number is the tiebreaker, and it was previously discarded
+        altogether. It matters: several vendors ship every package with the same
+        placeholder date (Intel uses 07/18/1968 across its whole chipset set), so
+        the date alone cannot rank them at all.
+
+        An unparseable field yields MinValue/0, which sorts last - the package is
+        then a candidate for removal rather than the one kept, which is the safe
+        direction: keeping one package too many wastes disk, keeping the wrong
+        one breaks a device.
+    #>
+    param([string]$Version)
+
+    $date    = [datetime]::MinValue
+    $ordinal = [decimal]0
+
+    if ($Version) {
+        $parts = @($Version.Trim() -split '\s+')
+
+        if ($parts.Count -ge 1) {
+            $parsed = [datetime]::MinValue
+            # The [string[]] cast is load-bearing. Handed a plain Object[],
+            # PowerShell resolves this call to the single-format overload
+            # instead, joins the array into one space-separated string, matches
+            # nothing and quietly returns $false - so every date in the run
+            # became MinValue, which is the exact failure this function exists
+            # to prevent.
+            [string[]]$formats = @('MM/dd/yyyy', 'M/d/yyyy', 'yyyy-MM-dd')
+            if ([datetime]::TryParseExact($parts[0], $formats,
+                    [System.Globalization.CultureInfo]::InvariantCulture,
+                    [System.Globalization.DateTimeStyles]::None, [ref]$parsed)) {
+                $date = $parsed
+            }
+        }
+
+        # '538.0.0.0' -> one number that orders correctly, so that 10.0.26100.1
+        # outranks 9.9.99999.9. Decimal rather than double: four fields scaled
+        # by a million each reaches 10^24, and a double stops counting exactly
+        # somewhere above 9*10^15, which would silently tie versions that differ.
+        if ($parts.Count -ge 2) {
+            $fields = @($parts[1] -split '\.')
+            for ($i = 0; $i -lt [Math]::Min(4, $fields.Count); $i++) {
+                $n = 0
+                if ([int]::TryParse($fields[$i], [ref]$n) -and $n -ge 0) {
+                    $ordinal += [decimal]$n * [decimal][Math]::Pow(1000000, 3 - $i)
+                }
+            }
+        }
+    }
+
+    return [pscustomobject]@{ Date = $date; Ordinal = $ordinal }
 }
 
 function Remove-WOOldDrivers {
@@ -202,14 +298,18 @@ function Remove-WOOldDrivers {
         return
     }
 
-    # Where a provider+class has several versions, remove all but the newest.
-    $groups = $packages | Group-Object { "$($_.Provider)|$($_.Class)" } | Where-Object { $_.Count -gt 1 }
+    # Where the SAME driver (same original INF name) is in the store more than
+    # once, remove all but the newest copy. Packages whose identity could not be
+    # read are left alone rather than guessed at - see Get-WODriverIdentity.
+    $groups = $packages |
+              Where-Object { Get-WODriverIdentity -Package $_ } |
+              Group-Object { Get-WODriverIdentity -Package $_ } |
+              Where-Object { $_.Count -gt 1 }
     $removed = 0
     foreach ($g in $groups) {
-        $sorted = $g.Group | Sort-Object {
-            $d = $_.Version -split '\s+' | Select-Object -First 1
-            try { [datetime]::Parse($d) } catch { [datetime]::MinValue }
-        } -Descending
+        $sorted = $g.Group | Sort-Object -Property `
+            @{ Expression = { (ConvertFrom-WODriverVersion -Version $_.Version).Date    }; Descending = $true }, `
+            @{ Expression = { (ConvertFrom-WODriverVersion -Version $_.Version).Ordinal }; Descending = $true }
         $old = $sorted | Select-Object -Skip 1
         foreach ($o in $old) {
             if (-not (Assert-WOCanMutate ("remove superseded driver package {0} ({1} {2})" -f $o.Inf, $o.Provider, $o.Class))) { continue }

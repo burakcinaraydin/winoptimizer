@@ -473,10 +473,31 @@ function Invoke-WONative {
         Runs an external executable, captures both streams without deadlocking,
         logs the output and returns the exit code.
 
-        stdout and stderr are drained by the runtime's asynchronous callbacks.
-        Reading one stream to EOF before touching the other (the obvious
-        implementation) deadlocks as soon as the child fills the other pipe's
-        buffer -- which DISM, pnputil and winget all do.
+        Both streams are read concurrently with ReadToEndAsync. Reading one to
+        EOF before touching the other (the obvious implementation) deadlocks as
+        soon as the child fills the other pipe's buffer -- which DISM, pnputil
+        and winget all do.
+
+        WHY NOT BeginOutputReadLine + Register-ObjectEvent
+        --------------------------------------------------
+        That was the previous implementation and it SHUFFLED THE OUTPUT.
+        Register-ObjectEvent -Action dispatches each handler through
+        PowerShell's event infrastructure onto the thread pool, so the order in
+        which the handlers reached the queue was not the order in which the
+        child wrote the lines. Measured against pnputil /enum-drivers: all 801
+        lines arrived, and 357 of them were in the wrong position.
+
+        Nothing that matched a single line ever noticed, which is why this
+        survived so long. Anything that reads a RECORD did: ConvertFrom-WOPnpUtil
+        splits the driver list on 'Published Name' and then reads Provider Name,
+        Class Name and Driver Version out of each block, so shuffled lines
+        attributed a package to the wrong vendor entirely -- and
+        Remove-WOOldDrivers groups by exactly those fields to decide which
+        driver packages are superseded and can be deleted.
+
+        ReadToEndAsync gives one ordered string per stream, and the runtime
+        drains both at once, so it is deadlock-free for the same reason the
+        callbacks were.
     #>
     param(
         [Parameter(Mandatory = $true)][string]$FilePath,
@@ -506,23 +527,18 @@ function Invoke-WONative {
 
     $p = New-Object System.Diagnostics.Process
     $p.StartInfo = $psi
-    $p.EnableRaisingEvents = $true
 
-    # Thread-safe sinks; the event handlers run on the thread pool.
-    $outBag = New-Object System.Collections.Concurrent.ConcurrentQueue[string]
-    $errBag = New-Object System.Collections.Concurrent.ConcurrentQueue[string]
+    $exited  = $true
+    $outText = ''
+    $errText = ''
 
-    $outHandler = {
-        if ($null -ne $EventArgs.Data) { $Event.MessageData.Enqueue($EventArgs.Data) }
-    }
-    $subOut = Register-ObjectEvent -InputObject $p -EventName OutputDataReceived -Action $outHandler -MessageData $outBag
-    $subErr = Register-ObjectEvent -InputObject $p -EventName ErrorDataReceived  -Action $outHandler -MessageData $errBag
-
-    $exited = $true
     try {
         $null = $p.Start()
-        $p.BeginOutputReadLine()
-        $p.BeginErrorReadLine()
+
+        # Start both reads before waiting on either. This is the whole
+        # deadlock-avoidance strategy: the runtime pumps both pipes in parallel.
+        $outTask = $p.StandardOutput.ReadToEndAsync()
+        $errTask = $p.StandardError.ReadToEndAsync()
 
         if ($TimeoutSeconds -gt 0) {
             $exited = $p.WaitForExit($TimeoutSeconds * 1000)
@@ -533,36 +549,34 @@ function Invoke-WONative {
         } else {
             $p.WaitForExit()
         }
-        # Flush any output still queued in the async callbacks.
-        Start-Sleep -Milliseconds 120
+
+        # Exiting or being killed closes the pipes, so both tasks complete
+        # either way. The bound is belt and braces for the case where a
+        # grandchild process inherited the handle and is still holding it open.
+        try { if ($outTask.Wait(15000)) { $outText = [string]$outTask.Result } } catch { }
+        try { if ($errTask.Wait(5000))  { $errText = [string]$errTask.Result } } catch { }
     } finally {
-        Unregister-Event -SourceIdentifier $subOut.Name -ErrorAction SilentlyContinue
-        Unregister-Event -SourceIdentifier $subErr.Name -ErrorAction SilentlyContinue
-        $subOut | Remove-Job -Force -ErrorAction SilentlyContinue
-        $subErr | Remove-Job -Force -ErrorAction SilentlyContinue
+        if (-not $exited) { try { $p.Dispose() } catch { } }
     }
 
     if (-not $exited) {
-        $p.Dispose()
         throw "Process did not finish within $TimeoutSeconds seconds and was terminated: $FilePath"
     }
 
-    $outLines = @()
-    $line = $null
-    while ($outBag.TryDequeue([ref]$line)) {
-        $outLines += $line
-        $t = "$line".Trim()
-        if ($Stream -and $t -and $t -notmatch '^\[=*\s*\d*%?\s*=*\]$') {
-            Write-WOLog $t -Level DEBUG -Indent 2
+    $outLines = @($outText.TrimEnd() -split "`r?`n")
+    if ($Stream) {
+        foreach ($line in $outLines) {
+            $t = "$line".Trim()
+            if ($t -and $t -notmatch '^\[=*\s*\d*%?\s*=*\]$') {
+                Write-WOLog $t -Level DEBUG -Indent 2
+            }
         }
     }
-    $errLines = @()
-    while ($errBag.TryDequeue([ref]$line)) { $errLines += $line }
 
     $code = $p.ExitCode
     $p.Dispose()
 
-    $err = ($errLines -join [Environment]::NewLine)
+    $err = $errText.TrimEnd()
     if ($err.Trim()) { Write-WOLog ("stderr: " + $err.Trim()) -Level DEBUG -Indent 2 }
     if ($SuccessCodes -notcontains $code) {
         Write-WOLog ("exit code {0} (expected: {1})" -f $code, ($SuccessCodes -join ',')) -Level WARN -Indent 1
@@ -672,34 +686,56 @@ function Remove-WOPathContent {
         return 0
     }
 
-    $before  = Get-WOFolderSize $expanded
-
-    if (-not (Assert-WOCanMutate ("clear folder contents: {0} ({1})" -f $expanded, (Format-WOBytes $before)))) {
-        return 0
-    }
-
-    $cutoff  = (Get-Date).AddDays(-$OlderThanDays)
-    $skipped = 0
-    $deleted = 0
+    # Measure only the items that are going to be deleted, once.
+    #
+    # This used to walk the whole tree for a 'before' total and again for an
+    # 'after' total, then subtract. On Windows\Temp or a Chromium cache that is
+    # two full recursive enumerations of tens of thousands of files, and this
+    # function is called for around forty paths per user profile.
+    #
+    # Sizing the candidates instead is one walk rather than two, and it is also
+    # more honest: excluded and too-recent items were counted in 'before' and
+    # were still there in 'after', so they only cancelled out as long as nothing
+    # else wrote to the folder in between. Anything Windows created while the
+    # deletion ran was silently subtracted from the reported total.
+    $cutoff     = (Get-Date).AddDays(-$OlderThanDays)
+    $candidates = @()
+    $totalBytes = [double]0
 
     try {
-        $items = Get-ChildItem -LiteralPath $expanded -Force -ErrorAction SilentlyContinue
-        foreach ($item in $items) {
+        foreach ($item in (Get-ChildItem -LiteralPath $expanded -Force -ErrorAction SilentlyContinue)) {
             if ($ExcludeName -contains $item.Name) { continue }
             if ($OlderThanDays -gt 0 -and $item.LastWriteTime -gt $cutoff) { continue }
-            try {
-                Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction Stop
-                $deleted++
-            } catch {
-                $skipped++
-            }
+            $size = if ($item.PSIsContainer) { Get-WOFolderSize $item.FullName } else { [double]$item.Length }
+            $candidates += [pscustomobject]@{ Item = $item; Size = $size }
+            $totalBytes += $size
         }
     } catch {
         Write-WOLog ("could not read: {0}" -f $expanded) -Level WARN -Indent 1
     }
 
-    $after  = Get-WOFolderSize $expanded
-    $freed  = [Math]::Max(0, $before - $after)
+    if (-not (Assert-WOCanMutate ("clear folder contents: {0} ({1})" -f $expanded, (Format-WOBytes $totalBytes)))) {
+        return 0
+    }
+
+    $skipped = 0
+    $deleted = 0
+    $freed   = [double]0
+
+    foreach ($c in $candidates) {
+        try {
+            Remove-Item -LiteralPath $c.Item.FullName -Recurse -Force -ErrorAction Stop
+            $deleted++
+            $freed += $c.Size
+        } catch {
+            $skipped++
+            # A recursive delete can fail part-way through with some of the tree
+            # already gone. Re-measuring the one item that failed keeps the total
+            # accurate without re-walking everything that succeeded.
+            try { $freed += [Math]::Max(0, $c.Size - (Get-WOFolderSize $c.Item.FullName)) } catch { }
+        }
+    }
+
     $Global:WO.Freed += $freed
 
     $name = if ($Label) { $Label } else { $expanded }
@@ -1385,6 +1421,47 @@ function Get-WOSignedDrivers {
     Write-WOLog ("Driver inventory collected: {0} signed driver(s) in {1}" -f $list.Count, (Format-WODuration $sw.Elapsed)) -Level DEBUG -Indent 1
     $Script:WOSignedDrivers = $list
     return $Script:WOSignedDrivers
+}
+
+$Script:WOAppxPackages = $null
+
+function Get-WOAppxPackages {
+    <#
+        Every Store/Appx package on the machine, collected once and shared.
+
+        Two reasons this is not just Get-AppxPackage at each call site.
+
+        First, cost. Enumerating Appx packages takes seconds, and the platform
+        probe, the inventory snapshot and the application summary each used to
+        pay for it separately - the same reason Get-WOSignedDrivers exists.
+
+        Second, and more importantly, WHOSE packages. Plain Get-AppxPackage
+        returns the packages of the user running the command, and this tool runs
+        elevated, so that is the administrator - not the person actually using
+        the machine. The inventory's Store-app drift was therefore tracking the
+        wrong account, and would not have noticed an unwanted package appearing
+        in the real user's profile. -AllUsers is the correct question; it needs
+        elevation, so it degrades to the current user rather than failing.
+    #>
+    param([switch]$Refresh)
+
+    if ($null -ne $Script:WOAppxPackages -and -not $Refresh) { return $Script:WOAppxPackages }
+
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $list = @()
+    try {
+        $list = @(Get-AppxPackage -AllUsers -ErrorAction Stop | Select-Object Name, Version, PackageFullName)
+    } catch {
+        try { $list = @(Get-AppxPackage -ErrorAction SilentlyContinue | Select-Object Name, Version, PackageFullName) } catch { }
+    }
+    # -AllUsers reports a package once per user that has it installed. Callers
+    # want the set of packages present, not an installation count.
+    $list = @($list | Sort-Object PackageFullName -Unique)
+    $sw.Stop()
+
+    Write-WOLog ("Store package inventory collected: {0} package(s) in {1}" -f $list.Count, (Format-WODuration $sw.Elapsed)) -Level DEBUG -Indent 1
+    $Script:WOAppxPackages = $list
+    return $Script:WOAppxPackages
 }
 
 function Test-WOPendingReboot {

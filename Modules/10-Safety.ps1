@@ -207,18 +207,42 @@ function Assert-WORestorePointExpectation {
 }
 
 function Get-WOStartupItems {
+    <#
+        Every autostart entry on the machine: the two machine-wide Run keys, the
+        per-user Run keys in EVERY loaded hive, and the Startup folder of every
+        user profile plus the common one.
+
+        The per-user half used to be HKCU and %APPDATA% only. This tool runs
+        elevated, so HKCU is the ADMINISTRATOR'S hive and %APPDATA% is the
+        administrator's profile - on a normal machine, not the person who is
+        actually logged in. A program that added itself to the real user's Run
+        key was therefore invisible here, which matters twice over: this list is
+        the Safety snapshot, and it is also the 'startup' half of the inventory
+        that drift detection compares between runs. "New startup entries" is one
+        of the clearest signals that unwanted software has arrived, and it was
+        being looked for in the wrong place.
+    #>
     $result = @()
 
-    $runKeys = @(
+    $machineKeys = @(
         'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run',
         'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce',
-        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run',
-        'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run',
-        'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce'
+        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'
     )
+    $userSubKeys = @(
+        'SOFTWARE\Microsoft\Windows\CurrentVersion\Run',
+        'SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce'
+    )
+
+    $runKeys = @($machineKeys)
+    foreach ($root in (Get-WOUserHiveRoots)) {
+        foreach ($sub in $userSubKeys) { $runKeys += "$root\$sub" }
+    }
+
     foreach ($k in $runKeys) {
-        if (-not (Test-Path $k)) { continue }
+        if (-not (Test-Path -LiteralPath $k)) { continue }
         $p = Get-ItemProperty -LiteralPath $k -ErrorAction SilentlyContinue
+        if (-not $p) { continue }
         foreach ($prop in $p.PSObject.Properties) {
             if ($prop.Name -like 'PS*') { continue }
             $result += [pscustomobject]@{
@@ -230,11 +254,12 @@ function Get-WOStartupItems {
         }
     }
 
-    $folders = @(
-        "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup",
-        "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Startup"
-    )
-    foreach ($f in $folders) {
+    $folders = @("$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Startup")
+    foreach ($profilePath in (Get-WOAllUserProfilePaths)) {
+        $folders += "$profilePath\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup"
+    }
+
+    foreach ($f in ($folders | Sort-Object -Unique)) {
         if (-not (Test-Path -LiteralPath $f)) { continue }
         Get-ChildItem -LiteralPath $f -File -Force -ErrorAction SilentlyContinue | ForEach-Object {
             $result += [pscustomobject]@{ Source = 'Startup folder'; Name = $_.Name; Command = $_.FullName; State = 'Enabled' }

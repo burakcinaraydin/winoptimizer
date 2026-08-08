@@ -279,11 +279,42 @@ function Test-WOWinRE {
         day it is needed. It also carries real security weight: CVE-2024-20666
         was a BitLocker bypass fixed only by updating WinRE itself.
     #>
+    # ReAgent.xml first, reagentc.exe only as a fallback.
+    #
+    # Same trap as the DISM verdict in Get-WOImageHealthState: reagentc writes
+    # 'Windows RE status: Enabled' in the display language of the installed
+    # Windows, so on a Turkish, German or Polish machine the English phrase never
+    # matched and this check reported the recovery environment as DISABLED on
+    # every single run - and raised a finding telling the operator to re-enable
+    # something that was already on.
+    #
+    # ReAgent.xml is the configuration reagentc itself reads. <InstallState
+    # state="1"/> means enabled, and the element names are not localised.
+    $enabled  = $null
+    $location = ''
+
+    $reAgent = Join-Path $env:SystemRoot 'System32\Recovery\ReAgent.xml'
+    try {
+        if (Test-Path -LiteralPath $reAgent) {
+            $xml = [xml](Get-Content -LiteralPath $reAgent -Raw -ErrorAction Stop)
+            $state = $xml.WindowsRE.InstallState.state
+            if ($null -ne $state) { $enabled = ([int]$state -eq 1) }
+            $loc = $xml.WindowsRE.WinreLocation.path
+            if ($loc) { $location = [string]$loc }
+        }
+    } catch {
+        Write-WOLog ("ReAgent.xml could not be read: {0}" -f $_.Exception.Message) -Level DEBUG -Indent 1
+    }
+
     $r = Invoke-WONative -FilePath 'reagentc.exe' -Arguments @('/info') -SuccessCodes @(0, 1, 2, 3)
 
-    $enabled = ($r.Output -match 'Windows RE status:\s*Enabled')
-    $location = ''
-    if ($r.Output -match 'Windows RE location:\s*(.+)') { $location = $Matches[1].Trim() }
+    if ($null -eq $enabled) {
+        # No usable ReAgent.xml. Fall back to the localised text, which is right
+        # on an English image and inconclusive elsewhere.
+        $enabled = ($r.Output -match 'Windows RE status:\s*Enabled')
+        Write-WOLog 'WinRE state taken from the localised reagentc output; ReAgent.xml was unavailable.' -Level DEBUG -Indent 1
+    }
+    if (-not $location -and $r.Output -match 'Windows RE location:\s*(.+)') { $location = $Matches[1].Trim() }
 
     if ($enabled) {
         Write-WOLog ("Windows Recovery Environment: enabled ({0})" -f $location) -Level OK -Indent 1
