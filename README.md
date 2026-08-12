@@ -31,12 +31,13 @@ when present), administrator rights.
 - [Testing](#testing)
 - [Scope and non-goals](#scope-and-non-goals)
 - [Operational notes](#operational-notes)
+- [License](#license)
 
 ---
 
 ## Quick start
 
-Double-click **`Start.bat`**.
+Double-click **`DSOptLauncher.exe`**.
 
 | Option | Action |
 |---|---|
@@ -57,6 +58,7 @@ Double-click **`Start.bat`**.
 | `9` | Install or remove scheduled maintenance |
 | `X` | **Diagnostic file** — copy it to the Desktop, ready to send |
 | `R` | **Roll back changes** — all of them, or one kind |
+| `0` | Exit |
 
 On a machine you have not run this on before, start with **`4` (Simulation)**,
 **`S` (Status)** or **`P` (Why is it slow?)**. All three show the full picture
@@ -66,14 +68,15 @@ without touching anything.
 
 ```
 DSOpt\
-├─ Start.bat          entry point — double-click this
-├─ log-x.bat          puts the diagnostic file on the Desktop, ready to send
+├─ DSOptLauncher.exe  entry point — double-click this
 ├─ Core\DSOpt.ps1     menu, profiles, elevation, rollback, scheduling
 ├─ Modules\           27 modules, loaded in numeric order
 ├─ Profiles\          policy profiles that override individual steps
+├─ Launcher\          C# source for DSOptLauncher.exe, and Build.ps1
 ├─ Tests\             self-test suite (no dependencies required)
-├─ config.json        your preferences and run history (created automatically)
-├─ manifest.json      integrity hashes of every script
+├─ Config\
+│   ├─ config.json    your preferences and run history (created automatically)
+│   └─ manifest.json  integrity hashes of every script
 ├─ Logs\              DSOPT-diagnostic.log, plus one transcript per run
 ├─ Backups\           change journal, registry (.reg), service/task/DNS backups
 ├─ Inventory\         machine snapshots used for drift detection
@@ -81,14 +84,32 @@ DSOpt\
 └─ Reports\           HTML, JSON and CSV reports, power and battery reports
 ```
 
-Everything except the scripts is regenerated on each run and is excluded from
-version control.
+`Logs\`, `Backups\`, `Inventory\`, `Quarantine\`, `Reports\` and
+`Config\config.json` are regenerated as needed and excluded from version control.
+`Config\manifest.json` is tracked: it is the integrity baseline the scripts are
+checked against, not local state.
 
-> **Renamed from Windows Optimizer.** The entry script moved to
-> `Core\DSOpt.ps1`; `Start.bat` and `log-x.bat` remain in the root and are still
-> the way in. Changes made by an older copy stay reversible: rollback, the
-> hosts-file clean-up and the scheduled task all still recognise the previous
-> names.
+### The launcher
+
+`DSOptLauncher.exe` exists so that the one file a user double-clicks is the one
+file Windows itself can verify. A `.bat` cannot be Authenticode-signed, while
+every script behind it is hashed in `Config\manifest.json`.
+
+It is excluded from version control too — a self-contained build is not source,
+and a signed binary tells you nothing in a diff. Build it with
+**`.\Launcher\Build.ps1`** (needs the [.NET
+SDK](https://dotnet.microsoft.com/download); add `-Thumbprint <cert>` to sign
+it). Where the Visual Studio C++ build tools are present it compiles ahead of
+time — 1.8 MB, nothing unpacked at startup — and falls back to a 12 MB single
+file where they are not. The two behave identically, and neither is required:
+`Core\DSOpt.ps1` can always be run directly.
+
+Ship the `win-x64` build only. It also covers Windows 11 on ARM, where it is
+emulated — which costs nothing measurable, because all the launcher does is start
+PowerShell and Windows loads that natively. A 32-bit build is deliberately not
+offered: under WOW64 `HKLM:\SOFTWARE` is redirected to `WOW6432Node`, so a policy
+value written from a 32-bit process lands where Windows never reads it and the
+tool would report a change it did not make.
 
 ---
 
@@ -189,14 +210,14 @@ previous one:
 This is entirely read-only, and it catches unwanted software better than any
 amount of cleaning does.
 
-**Per-user state is collected from every user, not just the elevated one.**
-This tool runs as administrator, so `HKCU` is the administrator's hive and
-`%APPDATA%` is the administrator's profile — on a normal machine, not the account
-anyone actually uses. Run keys, Startup folders, per-user installed programs,
-Store packages, proxy settings and disabled-startup records are therefore read
-from every loaded hive and every user profile. A program that adds itself to the
-real user's Run key is precisely the thing drift detection exists to catch, and
-looking only at `HKCU` looks in the one account it is least likely to be in.
+**Per-user state is collected from every user, not just the elevated one.** Under
+elevation `HKCU` is the administrator's hive and `%APPDATA%` the administrator's
+profile — on a normal machine, not the account anyone actually uses. Run keys,
+Startup folders, per-user installed programs, Store packages, proxy settings and
+disabled-startup records are therefore read from every loaded hive and every user
+profile. A program that adds itself to the real user's Run key is exactly what
+drift detection exists to catch, and `HKCU` alone looks in the one account it is
+least likely to be in.
 
 ### 5. It knows which Windows this is, and behaves accordingly
 
@@ -213,11 +234,11 @@ number and `InstallationType`, and reduced to one of five **tiers**:
 | **LTSC** | No Store, Copilot, Recall, Widgets or Spotlight **in the image at all** |
 | **Server** | Desktop-oriented steps are reported as not applicable |
 
-Presence beats edition wherever presence can be probed cheaply. The edition tells
-you what Microsoft shipped; it does not tell you what an administrator installed
-afterwards, and plenty of LTSC machines have the Store or winget on them.
-`Get-WOPlatform` answers *what is this?*; `Get-WOAiSurface` answers *what is
-actually installed?* — and the steps that change things consult the second.
+Presence beats edition wherever presence can be probed cheaply: the edition tells
+you what Microsoft shipped, not what an administrator installed afterwards, and
+plenty of LTSC machines have the Store or winget on them. `Get-WOPlatform` answers
+*what is this?*; `Get-WOAiSurface` answers *what is actually installed?* — and the
+steps that change things consult the second.
 
 A step declares the surface it targets, and the gate is applied centrally:
 
@@ -239,24 +260,20 @@ The same identification produces the single most valuable finding a maintenance
 tool can raise — **an out-of-support build** — with the right date, which is not
 derivable from anything on the machine. IoT Enterprise LTSC 2024 is serviced
 until 2034 and plain Enterprise LTSC 2024 until 2029, from identical binaries and
-a near-identical `EditionID`. Getting that pair the wrong way round is a five-year
-error, so the dates are a lookup table and an unlisted build reports `unknown`
-rather than a confident guess.
+a near-identical `EditionID`. Getting that pair the wrong way round is a
+five-year error, so the dates are a lookup table and an unlisted build reports
+`unknown` rather than a confident guess.
 
-Two traps this walked into, both now covered by the test suite:
+Two details the test suite pins down:
 
-- **Evaluation media carries the suffix in `EditionID` itself.** A machine
-  reporting `IoTEnterpriseSEval` was not recognised as LTSC at all: it fell
-  through to the General Availability branch, was told its support ended in 2027
-  instead of 2034, and was offered Copilot and Recall steps for a surface its
-  image does not contain. The suffix is stripped for classification and kept for
-  reporting, because "this is evaluation media" is itself worth saying — it stops
-  booting when the period ends and cannot be upgraded in place.
+- **Evaluation media carries the suffix in `EditionID` itself** —
+  `IoTEnterpriseSEval`. It is stripped before classification, or the machine is
+  not recognised as LTSC at all, and kept for reporting, because evaluation media
+  stops booting when the period ends and cannot be upgraded in place.
 - **An empty folder is not evidence.** Windows leaves `CoreAIPlatform.00` behind,
-  empty, on machines that have never run Recall. Presence of the folder proves
-  nothing; presence of *bytes* proves a great deal. Recall counts as present only
-  if the optional feature is in the image, the edition ships it, or there are
-  actual snapshots on disk.
+  empty, on machines that have never run Recall. Recall counts as present only if
+  the optional feature is in the image, the edition ships it, or there are actual
+  snapshots on disk.
 
 ### 6. Verdicts are never read out of localised text
 
@@ -320,7 +337,7 @@ adds about thirty lines. The status word is worst-first:
 It is written from a `finally` block, so a run that crashes outright still
 produces an entry — which is the case that matters.
 
-### Two space figures, not one
+### 8. Two space figures, not one
 
 `Deleted by clean-up` is what was removed, and is never negative. `Net free space
 change` is free space at the end minus free space at the start, and it is
@@ -337,8 +354,8 @@ this run's backups, and any clean-up steps that preflight blocked.
 
 ## Modules
 
-Nineteen selectable modules plus two that always run. Read-only modules never
-write to the machine.
+Nineteen selectable modules. Platform identification always runs first and cannot
+be deselected. Read-only modules never write to the machine.
 
 | Module | Purpose | Read-only |
 |---|---|:---:|
@@ -384,20 +401,20 @@ About thirty locations `cleanmgr` never touches are cleaned separately: per-user
 Temp and INetCache, Windows Update cache (services stopped first), Delivery
 Optimization, font/icon/thumbnail caches, D3D/NVIDIA/AMD/Intel shader caches,
 browser caches (cookies and passwords preserved, skipped while the browser is
-running), npm/pip/yarn/NuGet/Go/Cargo caches, `$WinREAgent`, CBS/DISM/Panther logs.
+running), npm/pip/yarn/NuGet/Go/Cargo caches, `$WinREAgent`, CBS/DISM/Panther
+logs.
 
 Reclaimed space is measured from the items actually deleted, so excluded files,
 items newer than an age cutoff, and anything Windows writes during the run are
 not counted either for or against the total.
 
 **Clearing the event logs is not one of these.** It belongs to no profile, not
-even Aggressive: it reclaims a few hundred megabytes at the very most, improves
-nothing measurable, and deletes the only record of why the machine last crashed,
-which driver keeps failing and which service will not start — including the
-history this tool's own Stability module trends across runs. It remains available
-for the one case that justifies it (a genuinely full disk with a multi-gigabyte
-Security log) and must be asked for by name: `-ClearEventLogs`, which still
-confirms before acting.
+even Aggressive: it reclaims a few hundred megabytes at the very most and deletes
+the only record of why the machine last crashed and which driver keeps failing —
+including the history the Stability module trends across runs. It exists for the
+one case that justifies it, a genuinely full disk with a multi-gigabyte Security
+log, and must be asked for by name: `-ClearEventLogs`, which still confirms
+before acting.
 
 ### Space analysis
 
@@ -516,13 +533,11 @@ is two steps, in this order:
 The deletion **always asks first** and is **not covered by `-Rollback`** or by the
 restore point, which it says plainly before it acts. There is deliberately no
 backup: copying the archive somewhere else to make the deletion undoable would
-leave the same screenshots on the same disk.
-
-Before deleting, it reports what it found — size, snapshot count and which profile
-each store belongs to — and if a file is held open by a running process it says
-so and tells you to restart and repeat, rather than reporting a clean sweep it did
-not achieve. A store found while Recall is *already* off is raised as a **High**
-finding, because that is precisely the state nobody knows they are in.
+leave the same screenshots on the same disk. It reports what it found first —
+size, snapshot count, which profile each store belongs to — and a file held open
+by a running process is reported as such, rather than counted as a clean sweep. A
+store found while Recall is *already* off is raised as a **High** finding, because
+that is precisely the state nobody knows they are in.
 
 #### Copilot
 
@@ -575,11 +590,10 @@ hardware in later and Windows starts the service itself.
 Other context-sensitive decisions:
 
 - **SysMain** is kept **on** when the system drive is an HDD, where it genuinely
-  helps. On an SSD the Windows 11 default is preserved; even on Aggressive it is
-  *offered* rather than applied, with the honest caveat that "disable Superfetch
-  on an SSD" is Windows 7 advice, that Microsoft ships it enabled on SSD systems
-  deliberately, and that the only symptom worth acting on is sustained SysMain
-  disk usage in Task Manager
+  helps. On an SSD the Windows 11 default is preserved and even Aggressive only
+  *offers* the change: "disable Superfetch on an SSD" is Windows 7 advice,
+  Microsoft ships it enabled on SSD systems deliberately, and the only symptom
+  worth acting on is sustained SysMain disk usage in Task Manager
 - **Spooler** is preserved when a physical printer exists; Manual on Aggressive
   otherwise
 - **Xbox services** are preserved when Steam or Epic is installed
@@ -658,11 +672,8 @@ Menu option **B**, or `-BenchmarkDns`. Every provider is tested **in parallel** 
 runspace pool, turning a minute of serial probing into a few seconds): three real
 queries each, average latency, and for ad-blocking providers, how many of three
 known ad domains are blocked. Your current/router DNS is included in the
-comparison.
-
-Results vary enormously by country and ISP — there is no universal "best DNS",
-which is why measuring matters. Some providers are unreachable from some networks
-entirely.
+comparison. Results vary enormously by country and ISP — there is no universal
+"best DNS", which is why measuring beats recommending.
 
 **Reachability classification.** When UDP/53 is silent, TCP/53 is tried as well,
 because the two say different things:
@@ -673,57 +684,46 @@ because the two say different things:
 | `DoH only` | The server is up (TCP/53 open) but plain DNS traffic is blocked, usually by an ISP filter. **Selecting it as a plain DNS would stop name resolution**; it works only over DoH |
 | `UNREACHABLE` | Not reachable at all, do not select |
 
-The same check runs **before** DNS is applied: an unreachable server is never
-applied, and a "DoH only" server is refused when there is no DoH template or the
-Windows version does not support DoH. Silent mode takes no risks. There is no
-apply-then-roll-back cycle.
-
-> So that one momentary hiccup does not cause a false alarm, if every quick attempt
-> fails the server is confirmed once more with the normal timeout. Likewise the
-> ad-blocking test sends a control query first — if the server does not answer at
-> all, the result is "undetermined" rather than "blocked".
+The same check runs **before** DNS is applied, so there is no apply-then-roll-back
+cycle: an unreachable server is never applied, and a "DoH only" server is refused
+when there is no DoH template or the Windows version cannot do DoH. A single
+momentary failure is confirmed once more at the normal timeout before it counts,
+and the ad-blocking test sends a control query first — a server that answers
+nothing at all is "undetermined", not "blocked".
 
 #### Improvements applied either way
 
 These run whether you set the DNS or someone else did.
 
-**DoH (DNS over HTTPS) encryption.** The server is added to Windows' known-DoH
-table (`Add-DnsClientDohServerAddress`), then enabled per adapter under
-`DohInterfaceSettings`. The default mode is "prefer encrypted, fall back to plain
-if necessary", so a hiccup never leaves you offline. Strict mode
-(`-DnsStrictDoh`) prevents the fallback.
-
-**IPv4/IPv6 consistency repair.** Having a custom DNS on one address family while
-the other stays automatic is a common and insidious mistake: some queries bypass
-your chosen provider and go to the router, so the blocklist stops applying. The
-tool completes the missing side using the corresponding addresses of the **same
-provider**, and tells you when the network has no usable IPv6.
-
-**DNS leak protection.** SMHNR (Smart Multi-Homed Name Resolution) is disabled —
-Windows normally sends a query to every adapter at once and uses the first answer,
-which on a VPN means queries leaking outside the tunnel. Parallel A/AAAA queries
-and LLMNR are disabled too (LLMNR is what Responder-style tools use to steal
-credentials).
-
-**Cache tuning.** Failed queries are not cached, so a transient DNS error does not
-leave a site "not found" for fifteen minutes; successful answers are kept for at
-most four hours.
-
-**mDNS / NetBIOS restriction** — Aggressive profile, with confirmation. Affects
-printer discovery, Chromecast/AirPlay and older shares.
-
-**Health verification.** At the end of every run the active DNS latency is
-measured, and blocking status and DoH activation are reported.
+- **DoH encryption** — the server is added to Windows' known-DoH table
+  (`Add-DnsClientDohServerAddress`), then enabled per adapter under
+  `DohInterfaceSettings`. The default is "prefer encrypted, fall back to plain if
+  necessary", so a hiccup never leaves you offline; `-DnsStrictDoh` removes the
+  fallback.
+- **IPv4/IPv6 consistency repair** — a custom DNS on one address family while the
+  other stays automatic is a common and insidious mistake: some queries bypass
+  your provider and go to the router, so the blocklist stops applying. The missing
+  side is completed from the **same provider**, and you are told when the network
+  has no usable IPv6.
+- **Leak protection** — SMHNR is disabled (Windows otherwise queries every adapter
+  at once and takes the first answer, which on a VPN leaks outside the tunnel),
+  along with parallel A/AAAA queries and LLMNR (what Responder-style tools use to
+  steal credentials).
+- **Cache tuning** — failed queries are not cached, so a transient error does not
+  leave a site "not found" for fifteen minutes; answers are kept at most four
+  hours.
+- **mDNS / NetBIOS restriction** — Aggressive only, with confirmation. Affects
+  printer discovery, Chromecast/AirPlay and older shares.
+- **Health verification** — at the end of every run the active DNS latency,
+  blocking status and DoH activation are reported.
 
 #### The safety net
 
-After DNS is changed, name resolution is tested. If it fails, **the previous
-setting is restored immediately** and you are told. You are never left without
-internet.
-
-Your previous DNS settings are written to `Backups\<timestamp>\dns-settings.json`
-on every run; `-Rollback` restores them, removes the DoH registrations and clears
-the saved preference, so you are asked again next time.
+After DNS is changed, name resolution is tested; if it fails, **the previous
+setting is restored immediately** and you are told. Previous settings are written
+to `Backups\<timestamp>\dns-settings.json` on every run, and `-Rollback` restores
+them, removes the DoH registrations and clears the saved preference so you are
+asked again next time.
 
 ### Performance
 
@@ -819,18 +819,21 @@ of every cumulative update.
 # Something went wrong - send the diagnostic file
 .\Core\DSOpt.ps1 -LogX                      # copies it to the Desktop
 .\Core\DSOpt.ps1 -LogX -Redact              # ...anonymised first
-log-x.bat                                   # the same thing, double-clickable
+                                            # or just press X in the menu
 
 # Housekeeping
 .\Core\DSOpt.ps1 -UpdateManifest            # refresh integrity hashes
 .\Core\DSOpt.ps1 -SupportBundle -Redact     # collect logs for sharing
 ```
 
-> **Note on `Start.bat` and list parameters.** `powershell.exe -File` cannot pass
-> array arguments: given `-Only A,B` it binds the literal string `"A,B"`, and given
-> `-Only A B` it binds only the first element. `Start.bat` therefore uses
-> `-Command`, and so does the elevation relaunch, so list parameters behave exactly
-> as they do from a PowerShell prompt.
+> **How the launcher passes arguments on.** `powershell.exe -File` cannot pass
+> array arguments: given `-Only A,B` it binds the literal string `"A,B"`, and
+> given `-Only A B` it binds only the first element. `DSOptLauncher.exe`
+> therefore uses `-Command`, and so does the elevation relaunch, so list
+> parameters behave exactly as they do from a PowerShell prompt. It also forwards
+> the command line it was given verbatim rather than re-quoting it, which is what
+> keeps `-Only Cleanup,Disk` (a two-element list) distinct from
+> `-Dns "1.1.1.1,1.0.0.1"` (one string that happens to contain a comma).
 
 ### Parameters
 
@@ -865,20 +868,27 @@ log-x.bat                                   # the same thing, double-clickable
 | `-UninstallSchedule` | Remove scheduled maintenance |
 | `-ComputerName` / `-Credential` | Run against remote machines and collect their reports |
 | `-CheckUpdate` | Check the configured manifest URL for a newer release |
-| `-UpdateManifest` | Regenerate `manifest.json` integrity hashes |
+| `-UpdateManifest` | Regenerate `Config\manifest.json` integrity hashes |
 | `-LogX` | Copy `Logs\DSOPT-diagnostic.log` to the Desktop. No admin rights needed. Add `-Redact` to strip the user and computer name |
 | `-SupportBundle` / `-Redact` | Collect logs and reports into a zip, optionally anonymised |
 | `-OpenReport` | Open the HTML report when finished |
 
 **Exit codes:** `0` success · `1` at least one error · `2` another instance holds
-the run lock.
+the run lock · `3` the launcher never got as far as the script — the scripts are
+not next to it, or the machine has no PowerShell. The first three come from
+`Core\DSOpt.ps1`; only the launcher returns `3`, which is why it sits outside the
+range the script uses.
+
+> A run started without administrator rights relaunches itself elevated in a new
+> window and the first process exits `0` at once, so anything that reads the exit
+> code should already be running elevated — as a scheduled task is.
 
 ---
 
 ## Configuration
 
-`config.json` is created automatically after the first run. It remembers your
-preferences so that periodic runs do not ask the same questions again:
+`Config\config.json` is created automatically after the first run. It remembers
+your preferences so that periodic runs do not ask the same questions again:
 
 ```jsonc
 {
@@ -927,11 +937,6 @@ clearing `dns.preset` so that DNS is offered again.
 variable named `WO_SMTP_PASSWORD` instead; the self-test asserts that no password
 field ever appears in the configuration.
 
-> **Upgrading from schema v3:** the retention counts were much wider (15 logs, 10
-> backup sets) because the per-run logs were the only record kept. They are not any
-> more — the diagnostic file is — so a v3 file is migrated to the tighter v4 counts
-> on the next run. Set them back in `config.json` if you want the old behaviour.
-
 ---
 
 ## Policy profiles
@@ -955,8 +960,8 @@ code:
 ```
 
 An exact match beats a wildcard, and a match on a step's own key beats a match on
-the key it was split out of — so a profile written against an older, coarser key
-keeps working when a step is divided in two.
+the key it was split out of — so a profile written against a coarser key keeps
+working when a step is divided in two.
 
 Two profiles are included: `workstation.json` (a conservative daily driver) and
 `audit-only.json` (reports and never changes anything). See `Profiles\README.md`.
@@ -978,9 +983,9 @@ were, optional features are re-enabled, DNS settings are restored (DoH
 registrations removed, saved preference cleared) and the hosts block is removed.
 
 Changes recorded as irreversible are listed for you to undo by hand rather than
-being pushed through the generic handlers, and backups taken by older versions
-that have no journal fall back to the legacy `.reg`/CSV restore, with a warning
-that it cannot delete values created from nothing.
+being pushed through the generic handlers. A backup set that carries no journal
+falls back to a `.reg`/CSV restore, with a warning that it cannot delete values
+created from nothing.
 
 **What cannot be rolled back:** deleted files (temp, caches, logs — they were
 disposable), Windows.old, DISM `/ResetBase`, removed Store applications (they
@@ -998,8 +1003,10 @@ For anything heavier there is the system restore point: `rstrui.exe`
 .\Core\DSOpt.ps1 -LogX -Redact    # ...with the user and computer name stripped
 ```
 
-or double-click `log-x.bat`, or press `X` in the menu. It lands on the Desktop as
-`DSOPT-diagnostic-<COMPUTER>-<timestamp>.log`, ready to attach to a message.
+The usual way in is simpler: **press `X` in the menu**. Either route lands the
+file on the Desktop as `DSOPT-diagnostic-<COMPUTER>-<timestamp>.log`, ready to
+attach to a message.
+
 `-LogX` needs no administrator rights and takes no lock — it has to work on a
 machine that is already misbehaving.
 
@@ -1011,9 +1018,8 @@ A scheduled run happens silently as SYSTEM at 03:00 and nobody sees the result.
 Enable `notify.enabled` and the outcome goes to:
 
 - the **Windows event log** (source `DSOpt`, in Application), so monitoring tools
-  can collect it. On a machine where an older copy registered the source
-  `WindowsOptimizer`, that one is reused if the new source cannot be registered,
-  so notifications never silently stop
+  can collect it. If that source cannot be registered, an already-registered one
+  is reused rather than letting notifications stop silently
 - a **desktop toast** when an interactive session exists
 - a **webhook** — the payload carries Discord, Slack/Teams and generic JSON shapes
   at once, so it works with any common endpoint
@@ -1030,7 +1036,7 @@ a serious finding was raised, or postflight verification failed.
 .\Tests\Run-Tests.ps1
 ```
 
-A dependency-free runner with 260 checks. It never touches the real machine:
+A dependency-free runner with 264 checks. It never touches the real machine:
 everything is written to a temporary folder and a scratch registry key under
 `HKCU`, both removed afterwards. Exit code `0` = all passed.
 
@@ -1049,26 +1055,24 @@ report generator produces valid HTML/JSON/SVG — and, most importantly:
 - **the sources stay ASCII**: PowerShell 5.1 decodes a BOM-less `.ps1` with the
   machine's ANSI code page, so one stray accented character in a comment would mean
   the file parses differently in Ankara than in Seattle
-- **the edition gate**: LTSC is classified from `EditionID` and not from the
-  localised caption, `EnterpriseG` is not mistaken for LTSC, IoT LTSC gets ten years
-  where plain LTSC gets five, a step aimed at an absent surface is skipped *with the
-  edition named as the reason*, an unknown surface name fails open, and a policy
-  profile can still force one through
+- **the edition gate**: LTSC is classified from `EditionID` and not the localised
+  caption, `EnterpriseG` is not mistaken for LTSC, IoT LTSC gets ten years where
+  plain LTSC gets five, a step aimed at an absent surface is skipped *with the
+  edition named as the reason*, and an unknown surface fails open
 - **the Recall contract**: the snapshots are deleted only *after* Recall is switched
-  off, the deletion always asks first, and it is journalled as irreversible rather
-  than pretending `-Rollback` covers it
+  off, always with confirmation, and journalled as irreversible rather than
+  pretending `-Rollback` covers it
 - **output ordering**: a few hundred numbered lines from an external command come
-  back in the order they were written, so checks that parse a multi-line record
-  cannot attribute a field to the wrong entry
-- **driver identity**: only two copies of the same INF count as superseded versions
-  of each other, a US-format driver date parses under a dd/MM culture, the version
-  number breaks a tie when a vendor ships one placeholder date, and a package whose
+  back in the order they were written, so a multi-line record cannot have a field
+  attributed to the wrong entry
+- **driver identity**: only two copies of the same INF count as versions of each
+  other, a US-format driver date parses under a dd/MM culture, and a package whose
   identity cannot be read is never pruned
 - **per-user reads**: no module reads Run or Uninstall keys from `HKCU` alone
 - **clean-up accounting**: excluded and too-recent items are neither deleted nor
   counted, and the folder is walked once rather than before and after
 - **profiles survive a step being split**: `PrivAiFeatures` became four keys, and a
-  profile written against the old name still governs all four
+  profile written against the single old name still governs all four
 
 `Tests\DSOpt.Tests.ps1` covers the core of the same ground in Pester 5 syntax for
 anyone who already has Pester 5 installed (Windows ships with 3.4, which cannot run
@@ -1100,16 +1104,14 @@ left exactly as they are.
 
 These are common "optimisations" that do harm, and are left out on purpose:
 
-- **Touching crash dumps in any way** — reading, analysing or deleting them
 - **Defragmenting an SSD** — shortens its life for no benefit
 - **Blindly disabling Prefetch/Superfetch** — measurably harmful on an HDD
 - **`autotuninglevel=disabled`** — reduces download speed
 - **`DisablePagingExecutive` on a machine with little RAM** — causes stalls
 - **Disabling the page file**
 - **Registry "cleaners"** — no measurable benefit, real risk of breakage
-- **Clearing the event logs as part of maintenance** — no performance benefit at
-  all, and it destroys the crash and hardware history every later diagnosis depends
-  on. Available only as the explicit `-ClearEventLogs`
+- **Clearing the event logs as part of maintenance** — available only as the
+  explicit `-ClearEventLogs`
 - **Assuming consent in `-Silent` mode** — a step that needs a human decision is
   skipped when there is no human, not taken as agreed
 - **Disabling Microsoft Defender, or adding exclusions to it** — the tool audits
@@ -1135,12 +1137,11 @@ These are common "optimisations" that do harm, and are left out on purpose:
 - **The first run reclaims the most.** Later ones are much quicker and gain far
   less — that is normal and expected.
 - **A run can end with less free space than it started with**, and usually should
-  when it created a restore point. That is what the two separate space figures are
-  for; the summary says where the difference went.
+  when it created a restore point; the summary says where the difference went.
 - **The Aggressive profile** runs `/ResetBase` (installed updates can no longer be
-  removed) and can delete Windows.old. It asks before each critical step, and it
-  downgrades itself to Balanced when no restore point could be created. Because it
-  asks, `-Mode Aggressive -Silent` deliberately does **less** than an interactive
+  removed) and can delete Windows.old. It downgrades itself to Balanced when no
+  restore point could be created, and because it asks before each critical step,
+  `-Mode Aggressive -Silent` deliberately does **less** than an interactive
   Aggressive run: every step that would have asked is skipped.
 - **On a laptop** the power plan, wireless adapter power management and
   `SystemResponsiveness` are handled differently.
@@ -1151,9 +1152,9 @@ These are common "optimisations" that do harm, and are left out on purpose:
 - Only one instance may change the machine at a time. A second exits with code `2`
   rather than racing the first.
 - **The log file is created only once a run commits to doing something.** Opening
-  the menu and pressing `0`, or looking at the status dashboard, leaves no file
-  behind — an empty log records nothing, and it would still count against the
-  retention limit and push a real log out of it.
+  the menu and pressing `0`, or looking at the status dashboard, leaves nothing
+  behind — an empty log records nothing and would still push a real one out of the
+  retention limit.
 - **Log lines carry the full date**, not just the clock, because a run started late
   in the evening crosses midnight.
 - **The log always contains the DEBUG stream**, including the output of every
@@ -1162,3 +1163,22 @@ These are common "optimisations" that do harm, and are left out on purpose:
 - Characters outside the machine's OEM code page are lost by the child program
   itself before this tool ever sees the bytes — a Windows console limitation that no
   decoder can undo. Preflight reports it once when it applies.
+
+---
+
+## License
+
+Apache License 2.0 — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+
+Use it, change it, fork it, ship it, sell it. Three obligations travel with it:
+
+- **Say what you changed** (§4b) — modified files have to carry a prominent
+  notice that you changed them.
+- **Keep the attribution** (§4d) — the contents of `NOTICE` have to be reproduced
+  in any distribution of a derivative work: in its own `NOTICE`, in its
+  documentation, or wherever it already shows third-party notices.
+- **The name is not part of the grant** (§6) — no trademark rights are licensed,
+  so a fork needs a name of its own rather than "DSOpt".
+
+Contributions fall under §5: anything deliberately submitted for inclusion is
+under these same terms, with no separate paperwork.

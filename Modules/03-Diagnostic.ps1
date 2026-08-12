@@ -19,8 +19,9 @@
 #        and the tail of the run log for context
 #      * only the last few runs are kept, so the file never has to be managed
 #
-#  '-LogX' copies it to the Desktop under a name that identifies the machine,
-#  so it can be attached to a message and sent as-is.
+#  The X option in the menu, or -LogX from a prompt, copies it to the Desktop
+#  under a name that identifies the machine, so it can be attached to a message
+#  and sent as-is.
 # ============================================================================
 
 $Script:WODiagFileName  = 'DSOPT-diagnostic.log'
@@ -467,7 +468,7 @@ function Write-WODiagnosticEntry {
 
         Write-WOLog ("Diagnostic file updated ({0} run(s) kept): {1}" -f $blocks.Count, (Split-Path $path -Leaf)) -Level DEBUG
         if ($status -ne 'OK') {
-            Write-WOLog ("This run is recorded as {0} in {1}. Send it with:  .\log-x.bat" -f $status, (Split-Path $path -Leaf)) -Level WARN
+            Write-WOLog ("This run is recorded as {0} in {1}. To send it: run DSOptLauncher.exe and press X." -f $status, (Split-Path $path -Leaf)) -Level WARN
         }
     } catch {
         Write-WOLog ("Could not write the diagnostic file: {0}" -f $_.Exception.Message) -Level WARN
@@ -480,8 +481,8 @@ function Write-WODiagnosticEntry {
 
 function Export-WODiagnostic {
     <#
-        'log-x'. Copies the diagnostic file to the Desktop under a name that
-        says which machine it came from, ready to be attached to a message.
+        Copies the diagnostic file to the Desktop under a name that says which
+        machine it came from, ready to be attached to a message.
     #>
     param([switch]$Redact)
 

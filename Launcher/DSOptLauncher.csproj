@@ -1,0 +1,70 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ======================================================================
+       DSOptLauncher - the entry point of DSOpt (see Program.cs).
+
+       Build:  .\Launcher\Build.ps1          (publishes and copies to the root)
+       or:     dotnet publish .\Launcher -c Release
+
+       Self-contained on purpose. This is the file a user double-clicks on a
+       machine that is already misbehaving; "install the .NET runtime first" is
+       not an acceptable first step for a repair tool. Trimmed, because the
+       whole program is one Process.Start and shipping an untrimmed runtime
+       costs ~60 MB for nothing.
+       ====================================================================== -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>DSOptLauncher</AssemblyName>
+    <RootNamespace>DSOpt.Launcher</RootNamespace>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+
+    <!-- Console, not WinExe: the DSOpt menu IS a console UI. WinExe would give
+         the script no window to draw in. -->
+    <UseWindowsForms>false</UseWindowsForms>
+
+    <!-- No app.manifest asking for administrator. Core\DSOpt.ps1 elevates
+         itself only when the run needs it, and -LogX deliberately runs
+         unelevated so a broken machine can still hand over its diagnostic
+         file. A requireAdministrator manifest here would put a UAC prompt in
+         front of both. -->
+
+    <!-- Matches $Global:WO.Version, so the signed binary and the manifest it
+         checks the scripts against describe the same release. -->
+    <Version>2.1.0</Version>
+    <Product>DSOpt</Product>
+    <AssemblyTitle>DSOpt Launcher</AssemblyTitle>
+    <Description>Launcher for DSOpt - Delta-log and State-Aware Windows Optimizer</Description>
+
+    <!-- Shown in the file's Details tab, and the only place the licence terms
+         reach someone holding the .exe without the repository. -->
+    <Copyright>Copyright 2026 burakcinaraydin. Licensed under the Apache License 2.0.</Copyright>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishTrimmed>true</PublishTrimmed>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <DebugType>none</DebugType>
+
+    <!-- Trim warnings are errors here. This program is small enough that a
+         warning means something really would be missing at runtime, and a
+         launcher that fails only on the user's machine is the worst possible
+         place to find that out. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <!-- Build.ps1 sets PublishAot when the C++ build tools are installed: native
+       code, ~1.8 MB, and no runtime to unpack. Without them the fallback is a
+       single trimmed file at ~12 MB, which behaves identically - it just has to
+       self-extract its native libraries into %TEMP% the first time it runs.
+       Worth avoiding when it can be: this tool cleans %TEMP% for a living. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' and '$(PublishAot)' != 'true'">
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+
+</Project>

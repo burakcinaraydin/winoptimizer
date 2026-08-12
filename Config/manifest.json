@@ -1,14 +1,14 @@
 ﻿{
     "version":  "2.1.0",
-    "generatedUtc":  "2026-08-08T08:54:50.3631009Z",
+    "generatedUtc":  "2026-08-12T18:21:36.2719037Z",
     "files":  [
                   {
                       "path":  "Core\\DSOpt.ps1",
-                      "sha256":  "3079193CF6BE3BAA639CB6D98700B1A7E26C82D8BFBC5C7ED800D67AB98D3FBE"
+                      "sha256":  "DBA74B6D4ECFBC59622853AF4D07D897917515ADF86DABD58C2BF34B3A6C2C52"
                   },
                   {
                       "path":  "Modules\\00-Core.ps1",
-                      "sha256":  "CEFBB859C86A685CDF386F5A91D38901A6892584563740A97DF5E6B0A20F0B4C"
+                      "sha256":  "B500A98A801356C81EAF3D7E26D5D002358F1A91887FB7FB6062897FB95C8A84"
                   },
                   {
                       "path":  "Modules\\01-Platform.ps1",
@@ -16,15 +16,15 @@
                   },
                   {
                       "path":  "Modules\\02-Journal.ps1",
-                      "sha256":  "0094DF6A91AFAFAA858F9A2637074C96C861F06CEC9DD665221FF0DE0165EEB0"
+                      "sha256":  "667579B99F82C4E260864C67D961C9B578777DA1F42A8EA4F83972B361AE9B44"
                   },
                   {
                       "path":  "Modules\\03-Diagnostic.ps1",
-                      "sha256":  "A64EFA1F8C37AF8AA89DA72CAC77972D16E96E211F4FD8DD380B776F0F8DCCA5"
+                      "sha256":  "68C7659E70A1F09DF7B9C2FB62804F49366196D9B3A197DEA23C12889733D89A"
                   },
                   {
                       "path":  "Modules\\05-Config.ps1",
-                      "sha256":  "D2D155C63142C8DC9FC3FBBD86ACC5815D0F67E63C8F777AB282F636CF026AD6"
+                      "sha256":  "ECE7189B1533AB3A735593A9AE809950BDD8A8D463B2E5E951EACCC5E93BA786"
                   },
                   {
                       "path":  "Modules\\08-Preflight.ps1",
@@ -104,7 +104,7 @@
                   },
                   {
                       "path":  "Modules\\90-Report.ps1",
-                      "sha256":  "557C7435BBF4791249667C3BAC602285B64B1012C747C50C44A87CC8CBC1CF5A"
+                      "sha256":  "65127A9B853E48AC1A8FA6C38B66E5D090598BD9F090D4E816235B32569BB326"
                   },
                   {
                       "path":  "Modules\\92-Notify.ps1",

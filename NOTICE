@@ -1,0 +1,15 @@
+DSOpt - Delta-log & State-Aware Windows Optimizer
+Copyright 2026 burakcinaraydin
+
+Licensed under the Apache License, Version 2.0. A copy of the License is in
+the LICENSE file at the root of this distribution, and at
+http://www.apache.org/licenses/LICENSE-2.0
+
+This file is what Section 4(d) of the License refers to. A distribution that
+includes this work, modified or not, has to carry these attribution notices
+with it - in its own NOTICE file, in its documentation, or wherever it already
+shows third-party notices.
+
+Section 4(b) applies alongside it: modified files have to say plainly that they
+were changed. Section 6 grants no rights to the name "DSOpt" - a fork is welcome
+and needs its own.

@@ -63,13 +63,24 @@ $moduleDir = Join-Path $root 'Modules'
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ("dsopt-test-" + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 $testKey = 'HKCU:\SOFTWARE\DSOptSelfTest'
 
+# Read the tool version out of the entry script rather than repeating it here.
+# A hard-coded copy is a copy that drifts: this one sat at 2.0.0 while the tool
+# moved to 2.1.0, so every report and journal the self test produced carried a
+# version that had not existed for two releases. Resolution is asserted below,
+# so a change to the shape of that line fails a test instead of going unnoticed.
+$toolVersion = ''
+try {
+    $coreSource = Get-Content -LiteralPath (Join-Path $root 'Core\DSOpt.ps1') -Raw -ErrorAction Stop
+    if ($coreSource -match "(?m)^\s+Version\s+=\s+'([^']+)'") { $toolVersion = $Matches[1] }
+} catch { }
+
 foreach ($sub in @('', 'Backups', 'Logs', 'Reports', 'Profiles', 'Inventory')) {
     $p = if ($sub) { Join-Path $tempRoot $sub } else { $tempRoot }
     $null = New-Item -ItemType Directory -Path $p -Force
 }
 
 $Global:WO = @{
-    Version = '2.0.0-test'; Root = $tempRoot
+    Version = "$toolVersion-test"; Root = $tempRoot
     LogFile = Join-Path $tempRoot 'Logs\test.log'
     BackupDir = Join-Path $tempRoot 'Backups'
     ReportDir = Join-Path $tempRoot 'Reports'
@@ -613,6 +624,53 @@ try {
     }
 
     # -----------------------------------------------------------------------
+    TestGroup 'Shared state is declared in one place'
+
+    Check 'the tool version was resolved from the entry script' {
+        # Without this the harness runs with an empty version string and every
+        # artefact it produces - journal, report, diagnostic file - is stamped
+        # with nothing at all, which is how the old hard-coded copy went two
+        # releases out of date unnoticed.
+        $toolVersion -match '^\d+\.\d+\.\d+$'
+    }
+
+    Check 'every $Global:WO key a module writes is declared by the entry script' {
+        # A PowerShell hashtable grows a key the moment something assigns to it,
+        # so a module can invent shared state that nothing else knows exists -
+        # and $Global:WO is what the HTML report, the JSON report, the
+        # diagnostic file and the status dashboard all read. Fourteen keys had
+        # arrived that way. The initialiser in Core\DSOpt.ps1 is the
+        # declaration; this keeps it honest.
+        $coreText = Get-Content -LiteralPath (Join-Path $root 'Core\DSOpt.ps1') -Raw
+
+        $declared = @()
+        if ($coreText -match '(?s)\$Global:WO\s*=\s*@\{(.+?)\r?\n\}') {
+            $declared = @([regex]::Matches($Matches[1], '(?m)^\s+([A-Za-z0-9_]+)\s*=') |
+                          ForEach-Object { $_.Groups[1].Value })
+        }
+
+        $ok = $false
+        if ($declared.Count -eq 0) {
+            Write-Host '      the state table initialiser could not be located' -ForegroundColor DarkRed
+        } else {
+            $sources = @(Get-ChildItem -Path (Join-Path $moduleDir '*.ps1')) +
+                       @(Get-Item (Join-Path $root 'Core\DSOpt.ps1'))
+            $written = @()
+            foreach ($src in $sources) {
+                $text = Get-Content -LiteralPath $src.FullName -Raw
+                $written += @([regex]::Matches($text, '\$Global:WO\.([A-Za-z0-9_]+)\s*(?:\+=|=(?!=))') |
+                              ForEach-Object { $_.Groups[1].Value })
+            }
+            $undeclared = @($written | Sort-Object -Unique | Where-Object { $declared -notcontains $_ })
+            if ($undeclared.Count) {
+                Write-Host "      undeclared: $($undeclared -join ', ')" -ForegroundColor DarkRed
+            }
+            $ok = ($undeclared.Count -eq 0)
+        }
+        $ok
+    }
+
+    # -----------------------------------------------------------------------
     TestGroup 'Module registry integrity'
 
     Check 'every registered module function exists' {
@@ -653,7 +711,7 @@ try {
         $file = New-WOJsonReport
         if (-not (Test-Path -LiteralPath $file)) { return $false }
         $doc = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
-        $doc.schema -eq 'windows-optimizer/report/1'
+        ($doc.schema -eq 'dsopt/report/1') -and ($doc.tool.name -eq 'DSOpt') -and ($doc.tool.version -eq $Global:WO.Version)
     }
 
     Check 'the console summary runs end to end' {
@@ -1083,12 +1141,27 @@ try {
     Check 'manifest.json covers every script file' {
         # 01-Platform.ps1 was missing from it, so the integrity check silently
         # ignored the one module nothing else verified either.
-        $m = Get-Content -LiteralPath (Join-Path $root 'manifest.json') -Raw | ConvertFrom-Json
+        $m = Get-Content -LiteralPath (Join-Path $root 'Config\manifest.json') -Raw | ConvertFrom-Json
         $onDisk = @(Get-ChildItem -Path (Join-Path $moduleDir '*.ps1') | ForEach-Object { "Modules\$($_.Name)" })
         $listed = @($m.files | ForEach-Object { $_.path })
         $missing = @($onDisk | Where-Object { $listed -notcontains $_ })
         if ($missing.Count) { $missing | ForEach-Object { Write-Host "      not in manifest: $_" -ForegroundColor DarkRed } }
         $missing.Count -eq 0
+    }
+
+    Check 'both JSON files live in Config\, not loose in the project root' {
+        # They used to sit loose in the project root. Anything that puts one
+        # of them back there leaves the tool reading two files that disagree -
+        # Get-WOConfigPath and Get-WOManifestPath both still look in the root as
+        # a migration fallback, so the wrong copy would win silently.
+        (Test-Path -LiteralPath (Join-Path $root 'Config\manifest.json')) -and
+        (-not (Test-Path -LiteralPath (Join-Path $root 'manifest.json'))) -and
+        (-not (Test-Path -LiteralPath (Join-Path $root 'config.json')))
+    }
+
+    Check 'the config and manifest paths both resolve inside Config\' {
+        ((Get-WOConfigPath)   -like '*\Config\config.json') -and
+        ((Get-WOManifestPath -ForWriting) -like '*\Config\manifest.json')
     }
 
     Check 'every supported surface has an absence sentence' {

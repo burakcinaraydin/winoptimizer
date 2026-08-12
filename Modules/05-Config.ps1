@@ -23,9 +23,46 @@ $Script:WOPolicy        = $null
 # ---------------------------------------------------------------------------
 
 function Get-WOConfigPath {
-    if (-not $Script:WOConfigFile) {
-        $Script:WOConfigFile = Join-Path $Global:WO.Root 'config.json'
+    <#
+        Config\config.json, migrating a copy left in the project root.
+
+        This file used to sit loose in the root next to manifest.json. Moving it
+        is not free: it carries the DNS preference, the chosen mode and the whole
+        run history, so an installation that simply stopped finding it would
+        quietly start over from defaults - re-asking for a DNS provider that was
+        chosen months ago, and losing the trend charts in the HTML report.
+        The old copy is therefore MOVED rather than ignored, once, on the first
+        run after the upgrade.
+    #>
+    if ($Script:WOConfigFile) { return $Script:WOConfigFile }
+
+    $dir    = Join-Path $Global:WO.Root 'Config'
+    $new    = Join-Path $dir 'config.json'
+    $legacy = Join-Path $Global:WO.Root 'config.json'
+
+    if (-not (Test-Path -LiteralPath $new) -and (Test-Path -LiteralPath $legacy)) {
+        # Simulation moves nothing, so it reads the file where it still is.
+        if ($Global:WO.DryRun) {
+            Write-WOLog 'SIM: config.json would be moved from the project root into Config\.' -Level SIM -Indent 1
+            $Script:WOConfigFile = $legacy
+            return $Script:WOConfigFile
+        }
+        try {
+            if (-not (Test-Path -LiteralPath $dir)) {
+                $null = New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop
+            }
+            Move-Item -LiteralPath $legacy -Destination $new -ErrorAction Stop
+            Write-WOLog 'config.json moved from the project root into Config\ - preferences and run history are unchanged.' -Level INFO
+        } catch {
+            # Keeping the old path is the safe failure: reading the settings that
+            # exist beats writing defaults over the top of them.
+            Write-WOLog ("config.json could not be moved into Config\, continuing with the copy in the project root: {0}" -f $_.Exception.Message) -Level WARN
+            $Script:WOConfigFile = $legacy
+            return $Script:WOConfigFile
+        }
     }
+
+    $Script:WOConfigFile = $new
     return $Script:WOConfigFile
 }
 
@@ -182,6 +219,11 @@ function Save-WOConfig {
     }
     try {
         $path = Get-WOConfigPath
+        # Config\ does not exist on a machine that has never had a manifest.
+        $dir = Split-Path $path -Parent
+        if ($dir -and -not (Test-Path -LiteralPath $dir)) {
+            $null = New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop
+        }
         $json = $Config | ConvertTo-Json -Depth 8
         [IO.File]::WriteAllText($path, $json, (New-Object Text.UTF8Encoding($true)))
         Write-WOLog ("Settings saved: {0}" -f (Split-Path $path -Leaf)) -Level DEBUG -Indent 1

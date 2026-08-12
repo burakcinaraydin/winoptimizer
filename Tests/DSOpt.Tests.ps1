@@ -25,8 +25,17 @@ BeforeAll {
     $null = New-Item -ItemType Directory -Path (Join-Path $script:TempRoot 'Reports') -Force
     $null = New-Item -ItemType Directory -Path (Join-Path $script:TempRoot 'Profiles') -Force
 
+    # Read the tool version out of the entry script rather than repeating it:
+    # the hard-coded copy that used to sit here had drifted two releases behind.
+    # Same block, same reason, in Tests\Run-Tests.ps1.
+    $script:ToolVersion = ''
+    try {
+        $coreSource = Get-Content -LiteralPath (Join-Path $script:Root 'Core\DSOpt.ps1') -Raw -ErrorAction Stop
+        if ($coreSource -match "(?m)^\s+Version\s+=\s+'([^']+)'") { $script:ToolVersion = $Matches[1] }
+    } catch { }
+
     $Global:WO = @{
-        Version = '2.0.0-test'
+        Version = "$($script:ToolVersion)-test"
         Root = $script:TempRoot
         LogFile = Join-Path $script:TempRoot 'Logs\test.log'
         BackupDir = Join-Path $script:TempRoot 'Backups'

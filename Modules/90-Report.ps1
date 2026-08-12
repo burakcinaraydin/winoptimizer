@@ -768,7 +768,11 @@ function New-WOJsonReport {
     $jsonSpace = Get-WOSpaceAccounting
 
     $doc = [ordered]@{
-        schema    = 'windows-optimizer/report/1'
+        # The shape is unchanged, so this is still version 1 - only the name of
+        # the tool that emits it moved on. Reports written before the rename
+        # carry 'windows-optimizer/report/1'; anything parsing both should
+        # accept either. Nothing in this tool reads the field back.
+        schema    = 'dsopt/report/1'
         tool      = [ordered]@{ name = 'DSOpt'; version = $Global:WO.Version; mode = $Global:WO.Mode; dryRun = $Global:WO.DryRun }
         run       = [ordered]@{
             startedUtc  = $Global:WO.StartTime.ToUniversalTime().ToString('o')

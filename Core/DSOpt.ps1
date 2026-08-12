@@ -49,7 +49,7 @@
     Skips the named modules.
 
 .EXAMPLE
-    .\Start.bat
+    .\DSOptLauncher.exe
     Opens the interactive menu (the usual way in: double-click it).
 
 .EXAMPLE
@@ -67,6 +67,17 @@
 .EXAMPLE
     .\Core\DSOpt.ps1 -Rollback -OnlyKind registry
     Reverses only the registry changes of a previous run.
+
+.NOTES
+    DSOpt - Delta-log & State-Aware Windows Optimizer
+    Copyright 2026 burakcinaraydin
+
+    Licensed under the Apache License, Version 2.0. See the LICENSE and NOTICE
+    files at the root of this distribution, or:
+    http://www.apache.org/licenses/LICENSE-2.0
+
+    A modified copy of this file has to say plainly that it was changed
+    (License, section 4b).
 #>
 
 [CmdletBinding()]
@@ -223,9 +234,9 @@ if (-not (Test-IsAdmin) -and -not $ComputerName -and -not $LogX) {
 # ---------------------------------------------------------------------------
 #  Global state
 # ---------------------------------------------------------------------------
-# This script lives in Core\. Everything else - Modules, Profiles, Logs,
-# Backups, Reports, Inventory, config.json - hangs off the project root one
-# level above it, so $root is the PARENT of the folder holding this file.
+# This script lives in Core\. Everything else - Modules, Profiles, Config,
+# Logs, Backups, Reports, Inventory - hangs off the project root one level
+# above it, so $root is the PARENT of the folder holding this file.
 $root      = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
 $stamp     = Get-Date -Format 'yyyyMMdd-HHmmss'
 $logDir    = Join-Path $root 'Logs'
@@ -301,7 +312,16 @@ $Global:WO = @{
     RebootRequired      = $false
     RestorePointCreated = $false
     PostflightOk        = $null
+    PostflightFailures  = $null
 
+    # --- Facts collected during the run --------------------------------------
+    # Every key a module writes is declared here, even though a PowerShell
+    # hashtable would happily accept one that is not. This table is what the
+    # HTML report, the JSON report, the diagnostic file and the status
+    # dashboard all read, so a key that exists only as an assignment somewhere
+    # under Modules\ is shared state nobody can find by looking. Fourteen of
+    # them had accumulated that way; Tests\Run-Tests.ps1 now asserts that no
+    # module writes a key this block does not declare.
     SystemInfo          = $null
     Platform            = $null
     DiskInventory       = $null
@@ -317,15 +337,34 @@ $Global:WO = @{
     Drift               = $null
     SecurityScore       = $null
     SecurityChecks      = $null
+    ListeningPorts      = $null
     BootTimeMs          = $null
     BootHistory         = $null
     BootDelays          = $null
+    SleepBlockers       = $null
     ReliabilityIndex    = $null
+    ReliabilityTrend    = $null
     NetworkQuality      = $null
     Throughput          = $null
     PathMtu             = $null
     InstalledCount      = 0
     UwpCount            = 0
+
+    # Space analysis
+    LargestFolders      = $null
+    LargestFiles        = $null
+    VirtualDisks        = $null
+    Duplicates          = $null
+    InstallerOrphans    = $null
+
+    # Drivers
+    ProblemDevices      = $null
+    DriverAges          = $null
+
+    # Optional features, capabilities and language packs
+    EnabledFeatures     = $null
+    Capabilities        = $null
+    Languages           = $null
 }
 
 # ---------------------------------------------------------------------------
@@ -773,7 +812,7 @@ if ($PolicyProfile) { $null = Import-WOPolicyProfile -Name $PolicyProfile }
 # Each of these produces an artefact or changes something, so each one gets a
 # log file. The purely read-only viewers below (-ListDnsProviders, -Status and
 # the menu itself) never call Confirm-WOLogSession and leave nothing behind.
-# log-x: hand the diagnostic file over and get out. No lock, no elevation, no
+# -LogX: hand the diagnostic file over and get out. No lock, no elevation, no
 # side effects - it must work on a machine that is already misbehaving.
 if ($LogX) {
     Write-WOBanner

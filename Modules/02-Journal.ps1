@@ -182,7 +182,7 @@ function Invoke-WORollback {
             } catch { }
         }
         try {
-            $cfgPath = Join-Path $Global:WO.Root 'config.json'
+            $cfgPath = Get-WOConfigPath
             if (Test-Path -LiteralPath $cfgPath) {
                 $cfg = Get-WOConfig
                 $cfg.dns.preset = ''; $cfg.dns.customV4 = @(); $cfg.dns.customV6 = @(); $cfg.dns.appliedUtc = ''

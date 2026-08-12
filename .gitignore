@@ -5,8 +5,22 @@ Inventory/
 Reports/
 Quarantine/
 
-# Local preferences and run history, created automatically on first run
+# Local preferences and run history, created automatically on first run.
+# Unanchored on purpose: this covers Config/config.json and any copy that ends up
+# in the project root. Config/manifest.json is deliberately NOT ignored - it is
+# the integrity baseline the scripts are checked against, not local state.
 config.json
 
-# Diagnostic bundle dropped on the Desktop by log-x.bat
+# The diagnostic file, wherever a copy of it lands (menu option X, -LogX)
 DSOPT-diagnostic.log
+
+# Launcher build output. DSOptLauncher.exe is the entry point, but it is a
+# self-contained build of Launcher\ rather than source, and a signed binary is
+# not reviewable in a diff - so it is rebuilt, not tracked. Anyone with the
+# repository can produce it: .\Launcher\Build.ps1
+Launcher/bin/
+Launcher/obj/
+# Wildcarded: a build run by hand with -o or a different runtime identifier lands
+# beside the real one under a name like DSOptLauncherwin-x64.exe, and a stray
+# multi-megabyte binary is exactly what this rule exists to keep out of the tree.
+DSOptLauncher*.exe

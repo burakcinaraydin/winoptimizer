@@ -1534,11 +1534,33 @@ function Get-WOFileHashSafe {
     try { return (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash } catch { return '' }
 }
 
+function Get-WOManifestPath {
+    <#
+        Config\manifest.json, falling back to a copy left in the project root by
+        a version from before it moved there.
+
+        The paths INSIDE the manifest are unaffected by this: they are relative
+        to the project root ('Core\DSOpt.ps1', 'Modules\00-Core.ps1'), and
+        Test-WOManifest joins them onto $Global:WO.Root rather than onto the
+        folder the manifest itself happens to sit in.
+    #>
+    param([switch]$ForWriting)
+
+    $dir = Join-Path $Global:WO.Root 'Config'
+    $new = Join-Path $dir 'manifest.json'
+
+    if ($ForWriting -or (Test-Path -LiteralPath $new)) { return $new }
+
+    $legacy = Join-Path $Global:WO.Root 'manifest.json'
+    if (Test-Path -LiteralPath $legacy) { return $legacy }
+    return $new
+}
+
 function Update-WOManifest {
     <#
-        Writes manifest.json with a SHA256 of every script file. A machine that
-        runs this tool as SYSTEM on a schedule should be able to tell whether
-        the scripts were modified since they were reviewed.
+        Writes Config\manifest.json with a SHA256 of every script file. A machine
+        that runs this tool as SYSTEM on a schedule should be able to tell
+        whether the scripts were modified since they were reviewed.
     #>
     $files = @()
     $root = $Global:WO.Root
@@ -1559,19 +1581,35 @@ function Update-WOManifest {
         generatedUtc = (Get-Date).ToUniversalTime().ToString('o')
         files       = $files
     }
-    $path = Join-Path $root 'manifest.json'
+    $path = Get-WOManifestPath -ForWriting
+    $dir  = Split-Path $path -Parent
+    if ($dir -and -not (Test-Path -LiteralPath $dir)) {
+        $null = New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop
+    }
     [IO.File]::WriteAllText($path, ($manifest | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding($true)))
     Write-WOLog ("Integrity manifest written: {0} files" -f $files.Count) -Level OK
+
+    # Two integrity manifests that disagree are worse than one: the old root copy
+    # describes the scripts as they were before this refresh, and Test-WOManifest
+    # would still read it on a machine where the new one went missing. It is
+    # fully regenerable from the scripts, so removing it costs nothing.
+    $legacy = Join-Path $root 'manifest.json'
+    if ((Test-Path -LiteralPath $legacy) -and $legacy -ne $path) {
+        try {
+            Remove-Item -LiteralPath $legacy -Force -ErrorAction Stop
+            Write-WOLog 'The superseded manifest.json in the project root was removed.' -Level DEBUG
+        } catch { }
+    }
     return $path
 }
 
 function Test-WOManifest {
     <#
-        Verifies script hashes against manifest.json when one is present.
+        Verifies script hashes against Config\manifest.json when one is present.
         Reports, never blocks: a legitimate local edit should not lock the
         owner out of their own tool.
     #>
-    $path = Join-Path $Global:WO.Root 'manifest.json'
+    $path = Get-WOManifestPath
     if (-not (Test-Path -LiteralPath $path)) { return $null }
 
     try {
